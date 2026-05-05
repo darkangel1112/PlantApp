@@ -7,7 +7,6 @@ from app.list_scraper import run_list_scraper
 from app.popup_scraper import run_popup_scraper
 from app.pdf_downloader import run_pdf_downloader
 from app.logging_setup import setup_logging
-from app.config import DEFAULT_TARGET_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -20,18 +19,27 @@ class Pipeline:
         db_path = os.path.join(self.target_dir, "data", "nebih_mirror.sqlite")
         self.db = DatabaseManager(db_path)
 
-        # Logging: setup_logging(target_dir) hívja belül target_dir/logs/-t
+        # setup_logging(target_dir) → belül létrehozza target_dir/logs/-t
         setup_logging(self.target_dir)
 
     # ------------------------------------------------------------------
     def run_all(
         self,
         max_pages: int = None,
+        max_variants: int = None,
+        max_pdfs: int = None,
         update_progress_cb=None,
         stop_event: threading.Event = None,
     ):
         if not stop_event:
             stop_event = threading.Event()
+
+        limits = []
+        if max_pages:    limits.append(f"max_pages={max_pages}")
+        if max_variants: limits.append(f"max_variants={max_variants}")
+        if max_pdfs:     limits.append(f"max_pdfs={max_pdfs}")
+        if limits:
+            logger.info(f"Teszt mód / limitek: {', '.join(limits)}")
 
         logger.info("========================================")
         logger.info("NÉBIH Mirror – Teljes Folyamat Indítása")
@@ -49,14 +57,18 @@ class Pipeline:
 
             run_popup_scraper(
                 self.db, run_id, self.target_dir, stop_event,
-                include_failed=False, update_progress_cb=update_progress_cb
+                include_failed=False,
+                max_variants=max_variants,
+                update_progress_cb=update_progress_cb,
             )
             if stop_event.is_set():
                 raise InterruptedError()
 
             run_pdf_downloader(
                 self.db, run_id, stop_event,
-                include_failed=False, update_progress_cb=update_progress_cb
+                include_failed=False,
+                max_pdfs=max_pdfs,
+                update_progress_cb=update_progress_cb,
             )
             if stop_event.is_set():
                 raise InterruptedError()
@@ -86,11 +98,19 @@ class Pipeline:
     # ------------------------------------------------------------------
     def resume_interrupted(
         self,
+        max_variants: int = None,
+        max_pdfs: int = None,
         update_progress_cb=None,
         stop_event: threading.Event = None,
     ):
         if not stop_event:
             stop_event = threading.Event()
+
+        limits = []
+        if max_variants: limits.append(f"max_variants={max_variants}")
+        if max_pdfs:     limits.append(f"max_pdfs={max_pdfs}")
+        if limits:
+            logger.info(f"Teszt mód / limitek: {', '.join(limits)}")
 
         logger.info("========================================")
         logger.info("NÉBIH Mirror – Folytatás (Resume)")
@@ -102,14 +122,18 @@ class Pipeline:
         try:
             run_popup_scraper(
                 self.db, run_id, self.target_dir, stop_event,
-                include_failed=False, update_progress_cb=update_progress_cb
+                include_failed=False,
+                max_variants=max_variants,
+                update_progress_cb=update_progress_cb,
             )
             if stop_event.is_set():
                 raise InterruptedError()
 
             run_pdf_downloader(
                 self.db, run_id, stop_event,
-                include_failed=False, update_progress_cb=update_progress_cb
+                include_failed=False,
+                max_pdfs=max_pdfs,
+                update_progress_cb=update_progress_cb,
             )
             if stop_event.is_set():
                 raise InterruptedError()
@@ -137,11 +161,19 @@ class Pipeline:
     # ------------------------------------------------------------------
     def retry_failed(
         self,
+        max_variants: int = None,
+        max_pdfs: int = None,
         update_progress_cb=None,
         stop_event: threading.Event = None,
     ):
         if not stop_event:
             stop_event = threading.Event()
+
+        limits = []
+        if max_variants: limits.append(f"max_variants={max_variants}")
+        if max_pdfs:     limits.append(f"max_pdfs={max_pdfs}")
+        if limits:
+            logger.info(f"Teszt mód / limitek: {', '.join(limits)}")
 
         logger.info("========================================")
         logger.info("NÉBIH Mirror – Hibás elemek újrapróbálása")
@@ -153,14 +185,18 @@ class Pipeline:
         try:
             run_popup_scraper(
                 self.db, run_id, self.target_dir, stop_event,
-                include_failed=True, update_progress_cb=update_progress_cb
+                include_failed=True,
+                max_variants=max_variants,
+                update_progress_cb=update_progress_cb,
             )
             if stop_event.is_set():
                 raise InterruptedError()
 
             run_pdf_downloader(
                 self.db, run_id, stop_event,
-                include_failed=True, update_progress_cb=update_progress_cb
+                include_failed=True,
+                max_pdfs=max_pdfs,
+                update_progress_cb=update_progress_cb,
             )
             if stop_event.is_set():
                 raise InterruptedError()

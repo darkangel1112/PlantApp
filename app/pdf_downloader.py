@@ -107,6 +107,7 @@ def run_pdf_downloader(
     run_id: int,
     stop_event: threading.Event,
     include_failed: bool = False,
+    max_pdfs: int = None,
     update_progress_cb=None,
 ):
     logger.info("PDF letöltés fázis elindítva.")
@@ -115,6 +116,10 @@ def run_pdf_downloader(
     if not pending_docs:
         logger.info("Nincs letöltendő dokumentum.")
         return
+
+    if max_pdfs is not None and max_pdfs > 0:
+        logger.info(f"Tesztlimit aktív: csak az első {max_pdfs} PDF kerül letöltésre (összesen {len(pending_docs)} pending).")
+        pending_docs = pending_docs[:max_pdfs]
 
     total = len(pending_docs)
     downloaded = 0

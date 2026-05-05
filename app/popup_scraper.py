@@ -236,14 +236,26 @@ def process_variant(page: Page, db: DatabaseManager, variant: dict, target_dir: 
     # 7. Popup lezárása
     close_popup(page)
 
-def run_popup_scraper(db: DatabaseManager, run_id: int, target_dir: str, stop_event: threading.Event, include_failed: bool = False, update_progress_cb=None):
+def run_popup_scraper(
+    db: DatabaseManager,
+    run_id: int,
+    target_dir: str,
+    stop_event: threading.Event,
+    include_failed: bool = False,
+    max_variants: int = None,
+    update_progress_cb=None,
+):
     logger.info("Popup letöltés fázis elindítva.")
     pending_variants = db.get_pending_variants(include_failed=include_failed)
-    
+
     if not pending_variants:
         logger.info("Nincs feldolgozásra váró popup.")
         return
-        
+
+    if max_variants is not None and max_variants > 0:
+        logger.info(f"Tesztlimit aktív: csak az első {max_variants} variáns kerül feldolgozásra (összesen {len(pending_variants)} pending).")
+        pending_variants = pending_variants[:max_variants]
+
     total = len(pending_variants)
     
     with sync_playwright() as p:
