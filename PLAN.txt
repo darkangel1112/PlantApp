@@ -1,0 +1,67 @@
+LETÖLTŐ + NYILVÁNTARTÓ TERV (offline tükör)
+
+Cél
+- Offline használható “tükör”: lista + popup.html + PDF-ek helyben.
+- Internet csak frissítéskor kell.
+
+1) Adatmodell (mi az “egy rekord”)
+- Egy találati sor = egy “variáns” (ugyanaz a név több sorban is lehet).
+- Stabil variáns-kulcs: engedélyszám + engedély típusa + érvényesség dátum (és ha kinyerhető, belső NÉBIH azonosító is).
+- A popup és a dokumentumok (PDF-ek) ehhez a variánshoz kapcsolódnak.
+
+2) Könyvtárstruktúra (offline tükör)
+- data/
+  - db.sqlite (nyilvántartás + státuszok + URL-ek + hash-ek)
+  - snapshots/
+    - YYYYMMDD_HHMM/
+      - list.csv vagy list.xlsx (aktuális lista export)
+  - items/
+    - <slug_szernev>/
+      - <variant_key>/
+        - popup.html
+        - pdf/
+          - *.pdf
+
+3) Nyilvántartás (SQLite) – fő táblák/mezők
+- runs: futás id, kezdés/vége, mód (full/incremental), statisztikák, hibák.
+- variants: kulcs, név, hatóanyag, típus, rendeltetés, érvényesség, ikon/flag oszlopok, “utoljára látva”.
+- popups: variant_kulcs, forrás select/postback info, fájl útvonal, mentés ideje, tartalom hash.
+- documents: variant_kulcs, doc_url, doc_name, mime, fájl útvonal, letöltési státusz, méret, hash, utolsó próbálkozás, hibaszám.
+- changes: snapshotok közti különbségek (új/eltűnt/mező változott/doksi változott).
+
+4) Letöltési pipeline (3 lépcső)
+A) Lista-szinkron
+- Teljes lista (összes oldal) letöltése.
+- Normalizálás + betöltés variants táblába.
+- Snapshot export + változásdetektálás.
+
+B) Popup mentés (HTML)
+- Új/változott variánsokra (vagy full módban mindegyikre).
+- popup.html mentése.
+- Dokumentum linkek kinyerése, documents tábla frissítése.
+
+C) PDF letöltés
+- documents táblából pending/failed letöltése.
+- Validálás (HTTP, content-type, minimális méret, hash).
+- Mentés determinisztikus névvel, duplikációkezelés opcionális (hash-alapú).
+
+5) Frissítési módok
+- Full rebuild: mindent újra (ritka).
+- Incremental: lista frissítés → csak változókra popup → csak új/változó PDF-ek.
+- Eltűnt elemeket nem automatikusan törölnék; inkább “inactive/removed” jelölés.
+
+6) Megbízhatóság (emberi beavatkozás nélkül)
+- Checkpoint/resume: DB-ben státuszok, megszakadás után folytatás.
+- Retry/backoff: hálózati hibákra, max próbálkozások, dead-letter lista.
+- Rate limit: kíméletes ütemezés (külön a popup megnyitásra és a PDF letöltésre).
+- Összefoglaló riport futás végén (siker/hiba/top hibák).
+
+7) Offline használat
+- Minden megnyitás lokális fájlokra mutat (popup.html + pdf/*).
+- A DB az index: offline keresés/szűrés gyorsan, NÉBIH oldal nélkül.
+
+8) Következő döntési pontok
+- Variáns-kulcs véglegesítése (elég-e engedélyszám+típus+érvényesség, kell-e belső ID).
+- Duplikált PDF-ek deduplikációja (hash store kell-e).
+- Inkrementális frissítés “változás” definíciója (lista mezők, popup hash, doc lista).
+
