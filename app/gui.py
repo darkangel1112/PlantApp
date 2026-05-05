@@ -3,6 +3,7 @@ from tkinter import ttk, filedialog, messagebox
 import threading
 import logging
 from app.pipeline import Pipeline
+from app.config import DEFAULT_TARGET_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +27,7 @@ class PlantMirrorApp:
         self.root.title("NÉBIH Növényvédőszer Offline Tükör")
         self.root.geometry("800x600")
         
-        self.target_dir = tk.StringVar(value="D:/GPT_Projekt/Növényvédőszerek/PlantApp/data")
+        self.target_dir = tk.StringVar(value=DEFAULT_TARGET_DIR)
         self.max_pages_var = tk.StringVar(value="1") # Teszt mód alapból!
         self.is_running = False
         self.stop_event = threading.Event()
