@@ -1,6 +1,5 @@
 import sqlite3
 import os
-import json
 import logging
 from datetime import datetime
 from app.config import DEFAULT_TARGET_DIR
@@ -11,6 +10,7 @@ class DatabaseManager:
     def __init__(self, db_path: str):
         self.db_path = db_path
         self._init_db()
+        self._migrate_db()
 
     def _get_conn(self):
         conn = sqlite3.connect(self.db_path)
@@ -21,8 +21,7 @@ class DatabaseManager:
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         with self._get_conn() as conn:
             c = conn.cursor()
-            
-            # runs table
+
             c.execute('''
                 CREATE TABLE IF NOT EXISTS runs (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -37,11 +36,12 @@ class DatabaseManager:
                     total_documents INTEGER DEFAULT 0,
                     downloaded_documents INTEGER DEFAULT 0,
                     failed_documents INTEGER DEFAULT 0,
+                    duplicate_variants_skipped INTEGER DEFAULT 0,
+                    duplicate_pdfs_skipped INTEGER DEFAULT 0,
                     error_summary TEXT
                 )
             ''')
 
-            # variants table
             c.execute('''
                 CREATE TABLE IF NOT EXISTS variants (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -66,13 +66,13 @@ class DatabaseManager:
                     last_seen_at TEXT,
                     last_popup_download_at TEXT,
                     popup_hash TEXT,
+                    duplicate_of_variant_id INTEGER,
                     error_count INTEGER DEFAULT 0,
                     last_error TEXT,
                     FOREIGN KEY(run_id) REFERENCES runs(id)
                 )
             ''')
 
-            # documents table
             c.execute('''
                 CREATE TABLE IF NOT EXISTS documents (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,8 +91,7 @@ class DatabaseManager:
                     FOREIGN KEY(variant_id) REFERENCES variants(id)
                 )
             ''')
-            
-            # changes table
+
             c.execute('''
                 CREATE TABLE IF NOT EXISTS changes (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -105,13 +104,40 @@ class DatabaseManager:
                 )
             ''')
 
-            # Indexes
             c.execute('CREATE INDEX IF NOT EXISTS idx_variant_key ON variants(variant_key)')
             c.execute('CREATE INDEX IF NOT EXISTS idx_variant_status ON variants(status)')
             c.execute('CREATE INDEX IF NOT EXISTS idx_doc_status ON documents(status)')
-            
+            c.execute('CREATE INDEX IF NOT EXISTS idx_doc_url ON documents(document_url)')
+
             conn.commit()
 
+    def _migrate_db(self):
+        """Meglévő adatbázisra alkalmaz schema-bővítéseket (nem töri el a data-t)."""
+        with self._get_conn() as conn:
+            c = conn.cursor()
+            # variants.duplicate_of_variant_id
+            try:
+                c.execute("ALTER TABLE variants ADD COLUMN duplicate_of_variant_id INTEGER")
+                conn.commit()
+                logger.info("Migration: variants.duplicate_of_variant_id hozzáadva.")
+            except Exception:
+                pass  # már létezik
+            # runs.duplicate_variants_skipped / duplicate_pdfs_skipped
+            for col in ("duplicate_variants_skipped INTEGER DEFAULT 0",
+                        "duplicate_pdfs_skipped INTEGER DEFAULT 0"):
+                try:
+                    c.execute(f"ALTER TABLE runs ADD COLUMN {col}")
+                    conn.commit()
+                except Exception:
+                    pass
+            # documents index
+            try:
+                c.execute('CREATE INDEX IF NOT EXISTS idx_doc_url ON documents(document_url)')
+                conn.commit()
+            except Exception:
+                pass
+
+    # ------------------------------------------------------------------
     def create_run(self, mode: str, target_dir: str) -> int:
         with self._get_conn() as conn:
             c = conn.cursor()
@@ -132,33 +158,75 @@ class DatabaseManager:
             c.execute(f'UPDATE runs SET {fields} WHERE id = ?', values)
             conn.commit()
 
-    def upsert_variant(self, run_id: int, variant_data: dict) -> int:
-        """
-        Beszúr vagy frissít egy variánst.
-        """
-        # A variant_key lesz az azonosító (ha még nincs generálva, akkor a href/postback alapján kreálunk valamit fallbacknek)
-        v_key = variant_data.get('variant_key') or variant_data.get('list_select_href')
-        now = datetime.now().isoformat()
-        
+    def get_run_summary(self, run_id: int) -> dict:
+        """Futás végén összefoglaló statisztika."""
         with self._get_conn() as conn:
             c = conn.cursor()
-            c.execute('SELECT id FROM variants WHERE variant_key = ? OR list_select_href = ?', (v_key, variant_data.get('list_select_href')))
+            c.execute("SELECT * FROM runs WHERE id = ?", (run_id,))
+            run = dict(c.fetchone() or {})
+
+            c.execute("SELECT COUNT(*) FROM variants WHERE run_id = ?", (run_id,))
+            run['db_total_variants'] = c.fetchone()[0]
+
+            c.execute("SELECT COUNT(*) FROM variants WHERE run_id = ? AND status = 'done'", (run_id,))
+            run['db_popup_done'] = c.fetchone()[0]
+
+            c.execute("SELECT COUNT(*) FROM variants WHERE run_id = ? AND status = 'failed'", (run_id,))
+            run['db_popup_failed'] = c.fetchone()[0]
+
+            c.execute("SELECT COUNT(*) FROM variants WHERE run_id = ? AND status = 'done' AND duplicate_of_variant_id IS NOT NULL", (run_id,))
+            run['db_popup_duplicates'] = c.fetchone()[0]
+
+            c.execute("""
+                SELECT COUNT(*) FROM documents d
+                JOIN variants v ON v.id = d.variant_id
+                WHERE v.run_id = ?
+            """, (run_id,))
+            run['db_total_documents'] = c.fetchone()[0]
+
+            c.execute("""
+                SELECT COUNT(*) FROM documents d
+                JOIN variants v ON v.id = d.variant_id
+                WHERE v.run_id = ? AND d.status = 'done'
+            """, (run_id,))
+            run['db_pdf_done'] = c.fetchone()[0]
+
+            c.execute("""
+                SELECT COUNT(*) FROM documents d
+                JOIN variants v ON v.id = d.variant_id
+                WHERE v.run_id = ? AND d.status = 'failed'
+            """, (run_id,))
+            run['db_pdf_failed'] = c.fetchone()[0]
+
+        return run
+
+    # ------------------------------------------------------------------
+    def upsert_variant(self, run_id: int, variant_data: dict) -> int:
+        v_key = variant_data.get('variant_key') or variant_data.get('list_select_href')
+        now = datetime.now().isoformat()
+
+        with self._get_conn() as conn:
+            c = conn.cursor()
+            c.execute(
+                'SELECT id, status FROM variants WHERE variant_key = ? OR list_select_href = ?',
+                (v_key, variant_data.get('list_select_href'))
+            )
             row = c.fetchone()
-            
+
             if row:
                 v_id = row['id']
-                # Update (csak egy részhalmazt frissítünk alapból)
-                c.execute('''
-                    UPDATE variants 
-                    SET last_seen_at = ?, status = 'pending', run_id = ?
-                    WHERE id = ?
-                ''', (now, run_id, v_id))
+                # Csak pending-re állítjuk vissza ha még nincs done (ne írjuk felül a kész popup-ot)
+                if row['status'] not in ('done', 'done_duplicate'):
+                    c.execute(
+                        "UPDATE variants SET last_seen_at = ?, status = 'pending', run_id = ? WHERE id = ?",
+                        (now, run_id, v_id)
+                    )
             else:
                 c.execute('''
                     INSERT INTO variants (
-                        run_id, source_page, source_row_index, name, active_substance, 
-                        product_type, purpose, validity, list_postback_target, 
-                        list_postback_argument, list_select_href, variant_key, 
+                        run_id, source_page, source_row_index, name, active_substance,
+                        product_type, purpose, validity, list_postback_target,
+                        list_postback_argument, list_select_href, variant_key,
                         status, first_seen_at, last_seen_at
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ''', (
@@ -181,7 +249,8 @@ class DatabaseManager:
                 v_id = c.lastrowid
             conn.commit()
             return v_id
-    
+
+    # ------------------------------------------------------------------
     def get_pending_variants(self, include_failed: bool = False):
         with self._get_conn() as conn:
             c = conn.cursor()
@@ -190,6 +259,19 @@ class DatabaseManager:
             else:
                 c.execute("SELECT * FROM variants WHERE status = 'pending'")
             return [dict(r) for r in c.fetchall()]
+
+    def get_done_variant_by_key(self, variant_key: str) -> dict | None:
+        """Visszaadja az első done státuszú variánst adott variant_key alapján."""
+        if not variant_key:
+            return None
+        with self._get_conn() as conn:
+            c = conn.cursor()
+            c.execute(
+                "SELECT * FROM variants WHERE variant_key = ? AND status = 'done' LIMIT 1",
+                (variant_key,)
+            )
+            row = c.fetchone()
+            return dict(row) if row else None
 
     def get_pending_documents(self, include_failed: bool = False):
         with self._get_conn() as conn:
@@ -200,6 +282,20 @@ class DatabaseManager:
                 c.execute("SELECT * FROM documents WHERE status IN ('pending', 'retry_pending')")
             return [dict(r) for r in c.fetchall()]
 
+    def get_done_document_by_url(self, document_url: str) -> dict | None:
+        """Visszaadja az első done státuszú dokumentumot adott URL alapján (globális dedup)."""
+        if not document_url:
+            return None
+        with self._get_conn() as conn:
+            c = conn.cursor()
+            c.execute(
+                "SELECT * FROM documents WHERE document_url = ? AND status = 'done' AND local_path IS NOT NULL LIMIT 1",
+                (document_url,)
+            )
+            row = c.fetchone()
+            return dict(row) if row else None
+
+    # ------------------------------------------------------------------
     def reset_in_progress(self):
         """Visszaállítja a beragadt in_progress rekordokat pending/retry_pending státuszba."""
         with self._get_conn() as conn:
@@ -208,6 +304,7 @@ class DatabaseManager:
             c.execute("UPDATE documents SET status = 'retry_pending' WHERE status = 'in_progress'")
             conn.commit()
 
+    # ------------------------------------------------------------------
     def update_variant(self, variant_id: int, **kwargs):
         if not kwargs:
             return
@@ -222,14 +319,17 @@ class DatabaseManager:
         now = datetime.now().isoformat()
         with self._get_conn() as conn:
             c = conn.cursor()
-            c.execute('SELECT id FROM documents WHERE variant_id = ? AND document_url = ?', (variant_id, document_url))
+            c.execute(
+                'SELECT id FROM documents WHERE variant_id = ? AND document_url = ?',
+                (variant_id, document_url)
+            )
             if not c.fetchone():
                 c.execute('''
                     INSERT INTO documents (variant_id, document_url, document_name, status, first_seen_at)
                     VALUES (?, ?, ?, ?, ?)
                 ''', (variant_id, document_url, document_name, 'pending', now))
             conn.commit()
-            
+
     def update_document(self, document_id: int, **kwargs):
         if not kwargs:
             return
@@ -239,3 +339,10 @@ class DatabaseManager:
             c = conn.cursor()
             c.execute(f'UPDATE documents SET {fields} WHERE id = ?', values)
             conn.commit()
+
+    def get_variant_by_id(self, variant_id: int) -> dict | None:
+        with self._get_conn() as conn:
+            c = conn.cursor()
+            c.execute("SELECT * FROM variants WHERE id = ?", (variant_id,))
+            row = c.fetchone()
+            return dict(row) if row else None

@@ -7,6 +7,7 @@ from app.config import DEFAULT_TARGET_DIR
 
 logger = logging.getLogger(__name__)
 
+
 class GUIHandler(logging.Handler):
     def __init__(self, text_widget):
         super().__init__()
@@ -21,57 +22,70 @@ class GUIHandler(logging.Handler):
             self.text_widget.configure(state='disabled')
         self.text_widget.after(0, append)
 
+
 class PlantMirrorApp:
     def __init__(self, root):
         self.root = root
         self.root.title("NÉBIH Növényvédőszer Offline Tükör")
-        self.root.geometry("820x640")
+        self.root.geometry("860x680")
 
-        self.target_dir      = tk.StringVar(value=DEFAULT_TARGET_DIR)
-        self.max_pages_var   = tk.StringVar(value="1")   # 1 listaoldal
-        self.max_variants_var = tk.StringVar(value="3")  # 3 variáns
-        self.max_pdfs_var    = tk.StringVar(value="5")   # 5 PDF
+        self.target_dir       = tk.StringVar(value=DEFAULT_TARGET_DIR)
+        self.max_pages_var    = tk.StringVar(value="1")
+        self.max_variants_var = tk.StringVar(value="3")
+        self.max_pdfs_var     = tk.StringVar(value="5")
 
-        self.is_running  = False
-        self.stop_event  = threading.Event()
+        self.is_running = False
+        self.stop_event = threading.Event()
 
         self._build_ui()
         self._setup_gui_logger()
 
     # ------------------------------------------------------------------
     def _build_ui(self):
-        # ── Fő keret ──────────────────────────────────────────────────
-        top_frame = ttk.Frame(self.root, padding=10)
-        top_frame.pack(fill=tk.X)
+        # ── Célkönyvtár ────────────────────────────────────────────────
+        dir_frame = ttk.Frame(self.root, padding=(10, 8, 10, 4))
+        dir_frame.pack(fill=tk.X)
 
-        # Célkönyvtár
-        ttk.Label(top_frame, text="Célkönyvtár:").grid(
-            row=0, column=0, sticky=tk.W, pady=4)
-        ttk.Entry(top_frame, textvariable=self.target_dir, width=58).grid(
-            row=0, column=1, columnspan=3, padx=5, pady=4, sticky=tk.W)
-        ttk.Button(top_frame, text="Tallózás…", command=self._browse).grid(
-            row=0, column=4, pady=4)
+        ttk.Label(dir_frame, text="Célkönyvtár:").grid(row=0, column=0, sticky=tk.W)
+        ttk.Entry(dir_frame, textvariable=self.target_dir, width=62).grid(
+            row=0, column=1, padx=6, sticky=tk.EW)
+        ttk.Button(dir_frame, text="Tallózás…", command=self._browse).grid(
+            row=0, column=2)
+        dir_frame.columnconfigure(1, weight=1)
 
         # ── Tesztlimitek ──────────────────────────────────────────────
-        lim_frame = ttk.LabelFrame(self.root, text="Tesztlimitek  (üresen = korlátlan)", padding=8)
-        lim_frame.pack(fill=tk.X, padx=10, pady=(0, 4))
+        lim_frame = ttk.LabelFrame(
+            self.root,
+            text="Tesztlimitek",
+            padding=(10, 6)
+        )
+        lim_frame.pack(fill=tk.X, padx=10, pady=(4, 2))
 
-        # Max. lista oldal
-        ttk.Label(lim_frame, text="Max. lista oldal:").grid(
-            row=0, column=0, sticky=tk.W, padx=4, pady=3)
+        ttk.Label(lim_frame, text="Max. listaoldal:").grid(
+            row=0, column=0, sticky=tk.W, padx=(0, 4))
         ttk.Entry(lim_frame, textvariable=self.max_pages_var, width=7).grid(
-            row=0, column=1, sticky=tk.W, padx=4, pady=3)
+            row=0, column=1, sticky=tk.W)
+
         ttk.Label(lim_frame, text="Max. variáns (popup):").grid(
-            row=0, column=2, sticky=tk.W, padx=(16, 4), pady=3)
+            row=0, column=2, sticky=tk.W, padx=(20, 4))
         ttk.Entry(lim_frame, textvariable=self.max_variants_var, width=7).grid(
-            row=0, column=3, sticky=tk.W, padx=4, pady=3)
+            row=0, column=3, sticky=tk.W)
+
         ttk.Label(lim_frame, text="Max. PDF:").grid(
-            row=0, column=4, sticky=tk.W, padx=(16, 4), pady=3)
+            row=0, column=4, sticky=tk.W, padx=(20, 4))
         ttk.Entry(lim_frame, textvariable=self.max_pdfs_var, width=7).grid(
-            row=0, column=5, sticky=tk.W, padx=4, pady=3)
+            row=0, column=5, sticky=tk.W)
+
+        info_lbl = ttk.Label(
+            lim_frame,
+            text="Üres mezők = teljes korlátlan futás.  Kitöltött mezők = tesztfutás.",
+            foreground="#666666",
+            font=('Helvetica', 8),
+        )
+        info_lbl.grid(row=1, column=0, columnspan=6, sticky=tk.W, pady=(4, 0))
 
         # ── Vezérlőgombok ─────────────────────────────────────────────
-        ctrl_frame = ttk.Frame(self.root, padding=(10, 4))
+        ctrl_frame = ttk.Frame(self.root, padding=(10, 6))
         ctrl_frame.pack(fill=tk.X)
 
         self.btn_full = ttk.Button(
@@ -90,21 +104,22 @@ class PlantMirrorApp:
             ctrl_frame, text="Megszakítás", command=self._cancel, state=tk.DISABLED)
         self.btn_cancel.pack(side=tk.RIGHT, padx=5)
 
-        # ── Állapotsor + Napló ─────────────────────────────────────────
+        # ── Állapotsor ────────────────────────────────────────────────
         self.status_var = tk.StringVar(value="Készen áll.")
         ttk.Label(
             self.root, textvariable=self.status_var,
-            padding=(10, 6), font=('Helvetica', 10, 'bold')
+            padding=(10, 4), font=('Helvetica', 10, 'bold')
         ).pack(fill=tk.X)
 
+        # ── Napló ─────────────────────────────────────────────────────
         log_frame = ttk.LabelFrame(self.root, text="Napló", padding=5)
         log_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 10))
 
         self.txt_log = tk.Text(log_frame, state='disabled', wrap='word')
         self.txt_log.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        scrollbar = ttk.Scrollbar(log_frame, command=self.txt_log.yview)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
-        self.txt_log.config(yscrollcommand=scrollbar.set)
+        sb = ttk.Scrollbar(log_frame, command=self.txt_log.yview)
+        sb.pack(side=tk.RIGHT, fill=tk.Y)
+        self.txt_log.config(yscrollcommand=sb.set)
 
     # ------------------------------------------------------------------
     def _setup_gui_logger(self):
@@ -122,11 +137,11 @@ class PlantMirrorApp:
     # ------------------------------------------------------------------
     def _parse_optional_int(self, value: str):
         """Stringből opcionális pozitív egész. Ha üres vagy <=0, None."""
-        value = value.strip()
-        if not value:
+        v = value.strip()
+        if not v:
             return None
         try:
-            n = int(value)
+            n = int(v)
             return n if n > 0 else None
         except ValueError:
             return None
@@ -197,7 +212,31 @@ class PlantMirrorApp:
         self.txt_log.configure(state='disabled')
         threading.Thread(target=self._run_worker, args=(mode,), daemon=True).start()
 
-    def _run_full(self):   self._start_thread('full')
+    # ------------------------------------------------------------------
+    def _run_full(self):
+        """Teljes futás indítása – üres limitek esetén megerősítés kell."""
+        max_pages, max_variants, max_pdfs = self._get_limits()
+        if max_pages is None and max_variants is None and max_pdfs is None:
+            # Korlátlan teljes futás – megerősítő dialog
+            ok = messagebox.askyesno(
+                "Teljes éjszakai letöltés megerősítése",
+                "Korlátlan teljes letöltést indítasz.\n\n"
+                "Ez több órán át futhat és nagyszámú PDF-et tölthet le.\n\n"
+                "Biztosan folytatod?",
+                icon='warning',
+            )
+            if not ok:
+                return
+            logger.info("Teljes korlátlan éjszakai futás indítása megerősítve.")
+        else:
+            limits = []
+            if max_pages:    limits.append(f"max_pages={max_pages}")
+            if max_variants: limits.append(f"max_variants={max_variants}")
+            if max_pdfs:     limits.append(f"max_pdfs={max_pdfs}")
+            logger.info(f"Tesztfutás indul: {', '.join(limits)}")
+
+        self._start_thread('full')
+
     def _run_resume(self): self._start_thread('resume')
     def _run_retry(self):  self._start_thread('retry')
 
@@ -206,6 +245,7 @@ class PlantMirrorApp:
             self._update_status("Megszakítás folyamatban… kérem várjon.")
             self.stop_event.set()
             self.btn_cancel.config(state=tk.DISABLED)
+
 
 def start_gui():
     root = tk.Tk()
