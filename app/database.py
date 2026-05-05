@@ -182,17 +182,31 @@ class DatabaseManager:
             conn.commit()
             return v_id
     
-    def get_pending_variants(self):
+    def get_pending_variants(self, include_failed: bool = False):
         with self._get_conn() as conn:
             c = conn.cursor()
-            c.execute("SELECT * FROM variants WHERE status = 'pending'")
+            if include_failed:
+                c.execute("SELECT * FROM variants WHERE status IN ('pending', 'failed')")
+            else:
+                c.execute("SELECT * FROM variants WHERE status = 'pending'")
             return [dict(r) for r in c.fetchall()]
 
-    def get_pending_documents(self):
+    def get_pending_documents(self, include_failed: bool = False):
         with self._get_conn() as conn:
             c = conn.cursor()
-            c.execute("SELECT * FROM documents WHERE status = 'pending' OR status = 'retry_pending'")
+            if include_failed:
+                c.execute("SELECT * FROM documents WHERE status IN ('pending', 'retry_pending', 'failed')")
+            else:
+                c.execute("SELECT * FROM documents WHERE status IN ('pending', 'retry_pending')")
             return [dict(r) for r in c.fetchall()]
+
+    def reset_in_progress(self):
+        """Visszaállítja a beragadt in_progress rekordokat pending/retry_pending státuszba."""
+        with self._get_conn() as conn:
+            c = conn.cursor()
+            c.execute("UPDATE variants SET status = 'pending' WHERE status = 'in_progress'")
+            c.execute("UPDATE documents SET status = 'retry_pending' WHERE status = 'in_progress'")
+            conn.commit()
 
     def update_variant(self, variant_id: int, **kwargs):
         if not kwargs:

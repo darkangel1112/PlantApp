@@ -2,8 +2,9 @@ import logging
 import re
 import os
 import hashlib
+import threading
 from urllib.parse import urljoin
-from playwright.sync_api import sync_playwright, Page, TimeoutError
+from playwright.sync_api import sync_playwright, Page
 
 from app.config import NEBIH_SEARCH_URL, PAGE_LOAD_TIMEOUT, POPUP_WAIT_TIMEOUT, DELAY_BETWEEN_POPUPS
 from app.database import DatabaseManager
@@ -67,7 +68,6 @@ def collect_pdf_links(page: Page, container_selector: str) -> list:
         if re.search(r"\.pdf(\?|$)", href, re.IGNORECASE):
             out.append(urljoin(NEBIH_SEARCH_URL, href))
             
-    # deduplicate
     seen = set()
     deduped = []
     for h in out:
@@ -104,6 +104,30 @@ def save_popup_html(page: Page, container_selector: str, out_path: str) -> str:
         
     return hashlib.sha256(html.encode('utf-8')).hexdigest()
 
+def save_popup_pdf(page: Page, container_selector: str, out_path: str) -> None:
+    style = page.add_style_tag(
+        content=f"""
+@page {{ size: A4; margin: 10mm; }}
+body {{ background: white !important; }}
+body * {{ visibility: hidden !important; }}
+{container_selector}, {container_selector} * {{ visibility: visible !important; }}
+{container_selector} {{
+  position: static !important;
+  margin: 0 !important;
+  left: 0 !important;
+  top: 0 !important;
+  box-shadow: none !important;
+  width: auto !important;
+}}
+#ContentPlaceHolder1_InfoNovszerControl_NovszerModalPopupExtender_backgroundElement {{ display:none !important; }}
+""".strip()
+    )
+    page.pdf(path=str(out_path), format="A4", print_background=True)
+    try:
+        style.evaluate("e=>e.remove()")
+    except Exception:
+        pass
+
 def close_popup(page: Page):
     close_sel = "#ContentPlaceHolder1_InfoNovszerControl_CloseButton"
     try:
@@ -118,22 +142,18 @@ def close_popup(page: Page):
     )
 
 def process_variant(page: Page, db: DatabaseManager, variant: dict, target_dir: str):
-    logger.info(f"Feldolgozás alatt: {variant['name']} (ID: {variant['id']})")
-    
     product_name = variant['name']
     page.evaluate("window.scrollTo(0, 0)")
     
-    # Keresés inicializálása
+    # 1. Keresés inicializálása
     click_and_wait_post(page, "#ContentPlaceHolder1_CancelButton")
     page.wait_for_timeout(300)
     fill_input(page, "#ContentPlaceHolder1_SzernevTextControl", product_name)
     click_and_wait_post(page, "#ContentPlaceHolder1_KeresesButton")
     page.wait_for_timeout(600)
     
-    # Várjuk meg a táblázatot
     page.wait_for_selector("table#ContentPlaceHolder1_NovszerGridView", timeout=PAGE_LOAD_TIMEOUT, state="attached")
     
-    # Keressük meg a megfelelő sort
     rows = page.eval_on_selector_all(
         "table#ContentPlaceHolder1_NovszerGridView tr",
         """els => els.map(tr => {
@@ -144,37 +164,42 @@ def process_variant(page: Page, db: DatabaseManager, variant: dict, target_dir: 
                 href: a ? a.getAttribute('href') : null,
                 name: tds[1].innerText.trim(),
                 type: tds[3].innerText.trim(),
-                validity: tds[5].innerText.trim()
+                validity: tds[5].innerText.trim(),
+                active_substance: tds[2].innerText.trim(),
+                purpose: tds[4].innerText.trim()
             };
         }).filter(Boolean)"""
     )
     
     target_href = None
-    # 1. Próbáljuk meg pontos egyezéssel (Név, Típus, Érvényesség)
-    for r in rows:
-        if (r['name'] == variant['name'] and 
-            r['type'] == variant['product_type'] and 
-            r['validity'] == variant['validity']):
-            target_href = r['href']
-            break
-            
-    # 2. Ha nincs meg, próbáljuk meg a meglévő list_select_href alapján
-    if not target_href and variant['list_select_href']:
+    
+    # Keresés: Prioritás 1. list_select_href egyezés
+    if variant['list_select_href']:
         for r in rows:
             if r['href'] == variant['list_select_href']:
+                target_href = r['href']
+                break
+                
+    # Prioritás 2: Fallback pontos egyezéssel (Név, Típus, Érvényesség, Hatóanyag)
+    if not target_href:
+        for r in rows:
+            if (r['name'] == variant['name'] and 
+                r['type'] == variant['product_type'] and 
+                r['validity'] == variant['validity'] and
+                r['active_substance'] == variant['active_substance']):
                 target_href = r['href']
                 break
                 
     if not target_href:
         raise ValueError("Nem található a megfelelő sor a keresési találatok között.")
 
-    # Popup megnyitása
+    # 2. Popup megnyitása
     link = page.locator(f"a[href=\"{target_href}\"]").first
     link.scroll_into_view_if_needed(timeout=PAGE_LOAD_TIMEOUT)
     link.evaluate("e=>e.click()")
     page.wait_for_selector("#ContentPlaceHolder1_InfoNovszerControl_CloseButton", timeout=POPUP_WAIT_TIMEOUT)
     
-    # Adatok kinyerése
+    # 3. Adatok kinyerése és Mappa létrehozása
     eng_szam = get_text(page, "#ContentPlaceHolder1_InfoNovszerControl_EngszamDiv")
     eng_tipus = get_text(page, "#ContentPlaceHolder1_InfoNovszerControl_EngTipusDiv")
     ervenyesseg = get_text(page, "#ContentPlaceHolder1_InfoNovszerControl_ErvenyessegDiv")
@@ -184,18 +209,13 @@ def process_variant(page: Page, db: DatabaseManager, variant: dict, target_dir: 
     
     popup_selector = "#ContentPlaceHolder1_InfoNovszerControl_NovszerPanel"
     html_path = os.path.join(var_dir, "popup.html")
+    pdf_path = os.path.join(var_dir, "popup.pdf")
     
+    # 4. Fájlok mentése
     popup_hash = save_popup_html(page, popup_selector, html_path)
+    save_popup_pdf(page, popup_selector, pdf_path)
     
-    okirat_selector = "#ContentPlaceHolder1_InfoNovszerControl_OkiratUpdatePanel"
-    pdf_urls = collect_pdf_links(page, okirat_selector)
-    
-    for url in pdf_urls:
-        db.add_document(variant['id'], url, url.split('/')[-1])
-        
-    close_popup(page)
-    
-    # Adatbázis frissítése
+    # 5. Adatbázis frissítése status=done
     db.update_variant(
         variant['id'], 
         permit_number=eng_szam,
@@ -206,10 +226,19 @@ def process_variant(page: Page, db: DatabaseManager, variant: dict, target_dir: 
         status='done',
         popup_hash=popup_hash
     )
+    
+    # 6. Dokumentum linkek kigyűjtése és beszúrása
+    okirat_selector = "#ContentPlaceHolder1_InfoNovszerControl_OkiratUpdatePanel"
+    pdf_urls = collect_pdf_links(page, okirat_selector)
+    for url in pdf_urls:
+        db.add_document(variant['id'], url, url.split('/')[-1])
+        
+    # 7. Popup lezárása
+    close_popup(page)
 
-def run_popup_scraper(db: DatabaseManager, run_id: int, target_dir: str, update_progress_cb=None):
+def run_popup_scraper(db: DatabaseManager, run_id: int, target_dir: str, stop_event: threading.Event, include_failed: bool = False, update_progress_cb=None):
     logger.info("Popup letöltés fázis elindítva.")
-    pending_variants = db.get_pending_variants()
+    pending_variants = db.get_pending_variants(include_failed=include_failed)
     
     if not pending_variants:
         logger.info("Nincs feldolgozásra váró popup.")
@@ -223,8 +252,15 @@ def run_popup_scraper(db: DatabaseManager, run_id: int, target_dir: str, update_
         page.goto(NEBIH_SEARCH_URL, wait_until="networkidle", timeout=PAGE_LOAD_TIMEOUT)
         
         for idx, variant in enumerate(pending_variants):
+            if stop_event.is_set():
+                logger.info("Megszakítás kérve a popup letöltés közben.")
+                break
+                
             if update_progress_cb:
                 update_progress_cb(f"Popup feldolgozás: {idx+1} / {total} (Aktuális: {variant['name']})")
+                
+            logger.info(f"Feldolgozás alatt: {variant['name']} (ID: {variant['id']})")
+            db.update_variant(variant['id'], status='in_progress')
                 
             try:
                 process_variant(page, db, variant, target_dir)
@@ -232,8 +268,13 @@ def run_popup_scraper(db: DatabaseManager, run_id: int, target_dir: str, update_
             except Exception as e:
                 logger.error(f"Hiba a(z) {variant['name']} popup letöltése közben: {e}", exc_info=True)
                 err_count = variant['error_count'] + 1
-                status = 'failed' if err_count >= 3 else 'pending'
+                status = 'failed' if err_count >= 3 else 'retry_pending'
                 db.update_variant(variant['id'], status=status, error_count=err_count, last_error=str(e))
+                # Próbáljuk lezárni a popupot ha esetleg nyitva maradt
+                try:
+                    close_popup(page)
+                except Exception:
+                    pass
                 
         browser.close()
         

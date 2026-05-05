@@ -1,2 +1,52 @@
-# Ebbe a fájlba jöhetnek majd a típus definíciók és dataclass-ok, ha szükséges.
-# Egyelőre a database.py kezeli a nyers dict formátumokat.
+from typing import TypedDict, Optional
+
+class RunSummary(TypedDict):
+    run_id: int
+    generated_at: str
+    total_variants: int
+    processed_variants: int
+    total_documents: int
+    downloaded_documents: int
+    failed_documents: int
+    target_dir: str
+
+class VariantRecord(TypedDict):
+    id: int
+    run_id: int
+    source_page: int
+    source_row_index: int
+    name: str
+    active_substance: str
+    product_type: str
+    purpose: str
+    validity: str
+    list_postback_target: Optional[str]
+    list_postback_argument: Optional[str]
+    list_select_href: Optional[str]
+    permit_number: Optional[str]
+    permit_type: Optional[str]
+    permit_validity: Optional[str]
+    variant_key: Optional[str]
+    item_dir: Optional[str]
+    status: str
+    first_seen_at: str
+    last_seen_at: str
+    last_popup_download_at: Optional[str]
+    popup_hash: Optional[str]
+    error_count: int
+    last_error: Optional[str]
+
+class DocumentRecord(TypedDict):
+    id: int
+    variant_id: int
+    document_url: str
+    document_name: str
+    local_path: Optional[str]
+    mime_type: Optional[str]
+    file_size: Optional[int]
+    sha256: Optional[str]
+    status: str
+    first_seen_at: str
+    downloaded_at: Optional[str]
+    error_count: int
+    last_error: Optional[str]

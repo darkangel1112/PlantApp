@@ -1,9 +1,14 @@
 import re
 import logging
+import pandas as pd
+import os
+import threading
 from playwright.sync_api import sync_playwright, Page
 from bs4 import BeautifulSoup
 
 from app.config import NEBIH_SEARCH_URL, DELAY_BETWEEN_PAGES, PAGE_LOAD_TIMEOUT
+from app.database import DatabaseManager
+from app.paths import get_snapshot_dir
 from app.database import DatabaseManager
 
 logger = logging.getLogger(__name__)
@@ -87,55 +92,54 @@ def do_postback(page: Page, target: str, argument: str):
     return resp.text()
 
 def determine_total_pages(panel_html: str) -> int:
-    """Megpróbálja kinyerni az utolsó oldal számát a lapozóból."""
+    """Megpróbálja kinyerni az utolsó oldal számát a lapozóból. Default 69, ha nem megy."""
+    DEFAULT_PAGES = 69
     if not panel_html:
-        return 1
+        return DEFAULT_PAGES
     soup = BeautifulSoup(panel_html, 'html.parser')
     table = soup.find('table', id='ContentPlaceHolder1_NovszerGridView')
     if not table:
-        return 1
+        return DEFAULT_PAGES
     
     pager_row = table.find('tr', class_='GridViewPagerStyle')
     if not pager_row:
-        return 1
+        return DEFAULT_PAGES
         
     page_numbers = []
     for td in pager_row.find_all('td'):
-        a_tags = td.find_all('a')
-        for a in a_tags:
+        for el in td.find_all(['a', 'span']):
             try:
-                page_numbers.append(int(a.get_text(strip=True)))
-            except ValueError:
-                pass
-        span = td.find('span')
-        if span:
-            try:
-                page_numbers.append(int(span.get_text(strip=True)))
+                page_numbers.append(int(el.get_text(strip=True)))
             except ValueError:
                 pass
                 
     if page_numbers:
-        return max(page_numbers)
-    return 1
+        detected = max(page_numbers)
+        # ASP.NET pager blocks lehetnek csonkák, így legalább a defaultig iterálunk
+        return max(detected, DEFAULT_PAGES)
+    return DEFAULT_PAGES
 
-def run_list_scraper(db: DatabaseManager, run_id: int, max_pages: int = None, update_progress_cb=None):
+def run_list_scraper(db: DatabaseManager, run_id: int, target_dir: str, stop_event: threading.Event, max_pages: int = None, update_progress_cb=None):
     logger.info("Lista letöltés fázis elindítva.")
     
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page(viewport={'width': 1280, 'height': 720})
+        all_rows_for_snapshot = []
         
         try:
             logger.info("Főoldal betöltése...")
             page.goto(NEBIH_SEARCH_URL, wait_until='networkidle', timeout=PAGE_LOAD_TIMEOUT)
+            if stop_event.is_set(): return
             
             # Üres keresés
             logger.info("Keresés indítása (üres mezőkkel)...")
             text = do_postback(page, 'ctl00$ContentPlaceHolder1$KeresesButton', '')
             panel_html, hidden = parse_delta(text)
             update_hidden_fields(page, hidden)
+            if stop_event.is_set(): return
             
-            # Név szerinti rendezés (opcionális, de jó, hogy stabil legyen)
+            # Név szerinti rendezés
             logger.info("Rendezés Név szerint...")
             text = do_postback(page, 'ctl00$ContentPlaceHolder1$NovszerGridView', 'Sort$SzerNev')
             panel_html, hidden = parse_delta(text)
@@ -145,9 +149,9 @@ def run_list_scraper(db: DatabaseManager, run_id: int, max_pages: int = None, up
             end_page = total_pages
             if max_pages and max_pages < total_pages:
                 end_page = max_pages
-                logger.info(f"Limitált mód: csak az első {end_page} oldalt kérjük le a {total_pages}-ből.")
+                logger.info(f"Limitált mód: csak az első {end_page} oldalt kérjük le.")
             else:
-                logger.info(f"Összesen {total_pages} oldal található.")
+                logger.info(f"Kezdődik a letöltés. Becsült vagy alapértelmezett oldal: {end_page}")
             
             db.update_run(run_id, total_list_pages=end_page)
             
@@ -155,17 +159,31 @@ def run_list_scraper(db: DatabaseManager, run_id: int, max_pages: int = None, up
             
             # Oldalak feldolgozása
             for pg in range(1, end_page + 1):
+                if stop_event.is_set():
+                    logger.info("Megszakítás kérve a lista letöltés közben.")
+                    break
+                    
                 if update_progress_cb:
                     update_progress_cb(f"Lista letöltése: {pg} / {end_page} oldal")
                 
                 if pg > 1:
                     logger.info(f"Navigálás az {pg}. oldalra...")
-                    text = do_postback(page, 'ctl00$ContentPlaceHolder1$NovszerGridView', f'Page${pg}')
-                    panel_html, hidden = parse_delta(text)
-                    update_hidden_fields(page, hidden)
+                    try:
+                        text = do_postback(page, 'ctl00$ContentPlaceHolder1$NovszerGridView', f'Page${pg}')
+                        panel_html, hidden = parse_delta(text)
+                        update_hidden_fields(page, hidden)
+                    except Exception as e:
+                        logger.error(f"Hiba a {pg}. oldal letöltésekor: {e}")
+                        break # Ha egy oldal betöltése hibázik, a ciklus megáll.
                     page.wait_for_timeout(DELAY_BETWEEN_PAGES * 1000)
                 
                 rows = extract_rows_from_html(panel_html, pg)
+                if not rows:
+                    logger.info(f"A(z) {pg}. oldalon nem található több sor. Leállás.")
+                    break
+                    
+                all_rows_for_snapshot.extend(rows)
+                
                 for r in rows:
                     db.upsert_variant(run_id, r)
                     
@@ -174,6 +192,19 @@ def run_list_scraper(db: DatabaseManager, run_id: int, max_pages: int = None, up
                 
                 # Frissítjük a statisztikát menet közben
                 db.update_run(run_id, total_variants=total_variants_collected)
+                
+            # Snapshot mentés a ciklus után
+            if all_rows_for_snapshot:
+                snap_dir = get_snapshot_dir(target_dir)
+                df = pd.DataFrame(all_rows_for_snapshot)
+                csv_path = os.path.join(snap_dir, "list.csv")
+                excel_path = os.path.join(snap_dir, "list.xlsx")
+                df.to_csv(csv_path, index=False, encoding='utf-8')
+                try:
+                    df.to_excel(excel_path, index=False)
+                    logger.info(f"Snapshot lementve: {snap_dir}")
+                except Exception as e:
+                    logger.error(f"Hiba az Excel snapshot mentése közben: {e}")
                 
         except Exception as e:
             logger.error(f"Hiba a lista letöltése során: {e}", exc_info=True)
