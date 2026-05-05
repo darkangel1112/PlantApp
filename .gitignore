@@ -1,0 +1,19 @@
+# Python cache
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtuális környezet
+.venv/
+venv/
+env/
+
+# Adatbázis és adatfájlok (opcionális – ha nem akarod követni)
+# data/
+
+# Log fájlok
+*.log
+
+# OS fájlok
+.DS_Store
+Thumbs.db

@@ -255,9 +255,15 @@ class DatabaseManager:
         with self._get_conn() as conn:
             c = conn.cursor()
             if include_failed:
-                c.execute("SELECT * FROM variants WHERE status IN ('pending', 'failed')")
+                c.execute("""
+                    SELECT * FROM variants
+                    WHERE status IN ('pending', 'retry_pending', 'failed')
+                """)
             else:
-                c.execute("SELECT * FROM variants WHERE status = 'pending'")
+                c.execute("""
+                    SELECT * FROM variants
+                    WHERE status IN ('pending', 'retry_pending')
+                """)
             return [dict(r) for r in c.fetchall()]
 
     def get_done_variant_by_key(self, variant_key: str) -> dict | None:
