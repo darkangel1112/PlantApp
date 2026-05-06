@@ -299,7 +299,8 @@ def _create_page(playwright, browser_holder: list) -> tuple:
     page.goto(NEBIH_SEARCH_URL, wait_until="networkidle", timeout=PAGE_LOAD_TIMEOUT)
     browser_holder.clear()
     browser_holder.append(browser)
-    return browser, page
+    # context-et is tároljuk, hogy explicit close() hívható legyen
+    return browser, context, page
 
 
 # ---------------------------------------------------------------------------
@@ -337,7 +338,7 @@ def run_popup_scraper(
     browser_holder = [None]
 
     with sync_playwright() as p:
-        _, page = _create_page(p, browser_holder)
+        _, ctx, page = _create_page(p, browser_holder)
 
         for idx, variant in enumerate(pending_variants):
             if stop_event.is_set():
@@ -356,7 +357,7 @@ def run_popup_scraper(
             if idx > 0 and idx % BROWSER_RESTART_EVERY == 0:
                 logger.info(f"Browser restart {idx} feldolgozott variáns után.")
                 try:
-                    _, page = _create_page(p, browser_holder)
+                    _, ctx, page = _create_page(p, browser_holder)
                 except Exception as restart_err:
                     logger.error(f"Browser restart sikertelen: {restart_err}")
 
@@ -364,6 +365,7 @@ def run_popup_scraper(
                 is_real = process_variant(page, db, variant, target_dir)
                 if is_real:
                     processed += 1
+                    db.update_run(run_id, processed_variants=processed)
                 else:
                     duplicates += 1
                     db.update_run(run_id, duplicate_variants_skipped=duplicates)
@@ -386,12 +388,16 @@ def run_popup_scraper(
 
                 # Próbálja újraindítani a böngészőt hiba után
                 try:
-                    _, page = _create_page(p, browser_holder)
+                    _, ctx, page = _create_page(p, browser_holder)
                     logger.info("Browser újraindítva a hiba után.")
                 except Exception as restart_err:
                     logger.error(f"Browser restart sikertelen hiba után: {restart_err}")
 
-        # Böngésző bezárása
+        # Böngésző és context bezárása
+        try:
+            ctx.close()
+        except Exception:
+            pass
         try:
             browser_holder[0].close()
         except Exception:

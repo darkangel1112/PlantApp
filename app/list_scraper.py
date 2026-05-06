@@ -9,7 +9,6 @@ from bs4 import BeautifulSoup
 from app.config import NEBIH_SEARCH_URL, DELAY_BETWEEN_PAGES, PAGE_LOAD_TIMEOUT
 from app.database import DatabaseManager
 from app.paths import get_snapshot_dir
-from app.database import DatabaseManager
 
 logger = logging.getLogger(__name__)
 

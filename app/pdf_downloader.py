@@ -63,7 +63,15 @@ def download_file(session: requests.Session, url: str, out_path: str) -> dict:
     Hiba esetén kivételt dob (és ha keletkezett hibás fájl, .invalid-ra nevezi).
     """
     MIN_PDF_SIZE = 1024
-    VALID_CONTENT_TYPES = ('application/pdf', 'application/octet-stream')
+    # Elfogadott content-type-ok – a NÉBIH szerver olykor nem szabványos fejlécet küld,
+    # ezért a magic bytes (%PDF) az elsődleges ellenőrzés; a content-type csak warning.
+    VALID_CONTENT_TYPES = (
+        'application/pdf',
+        'application/octet-stream',
+        'application/x-pdf',
+        'application/download',
+        'binary/octet-stream',
+    )
 
     resp = session.get(url, stream=False, timeout=60)
 
@@ -74,11 +82,14 @@ def download_file(session: requests.Session, url: str, out_path: str) -> dict:
     content_type = resp.headers.get("Content-Type", "").lower()
     content = resp.content
 
-    # 2. Content-Type
+    # 2. Content-Type – csak figyelmeztetés, nem blokkoló hiba
     if not any(vt in content_type for vt in VALID_CONTENT_TYPES):
-        raise ValueError(f"Érvénytelen Content-Type: '{content_type}' (URL: {url})")
+        logger.warning(
+            f"Szokatlan Content-Type: '{content_type}' (URL: {url}) – "
+            f"magic bytes ellenőrzés folytatódik."
+        )
 
-    # 3. Magic bytes
+    # 3. Magic bytes – ez az elsődleges validáció
     if not content.startswith(b'%PDF'):
         snippet = content[:80].decode('utf-8', errors='replace')
         raise ValueError(f"Nem PDF tartalom (nincs %PDF fejléc). Első 80 bájt: {snippet!r}")
