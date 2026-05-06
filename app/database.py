@@ -202,14 +202,18 @@ class DatabaseManager:
 
     # ------------------------------------------------------------------
     def upsert_variant(self, run_id: int, variant_data: dict) -> int:
+        # variant_key most már mindig kitöltve érkezik a list_scraper-ből
+        # (kombinált tartalom+pozíció kulcs). A list_select_href fallback
+        # szándékosan eltávolítva – az OR list_select_href feltétel hamis
+        # deduplikációt okozott, mert a Select$N arg oldalanként ismétlődik.
         v_key = variant_data.get('variant_key') or variant_data.get('list_select_href')
         now = datetime.now().isoformat()
 
         with self._get_conn() as conn:
             c = conn.cursor()
             c.execute(
-                'SELECT id, status FROM variants WHERE variant_key = ? OR list_select_href = ?',
-                (v_key, variant_data.get('list_select_href'))
+                'SELECT id, status FROM variants WHERE variant_key = ?',
+                (v_key,)
             )
             row = c.fetchone()
 

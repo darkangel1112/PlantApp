@@ -56,6 +56,15 @@ def extract_rows_from_html(panel_html: str, page_num: int):
                     target = m.group(1)
                     argument = m.group(2)
             
+            # Kombinált tartalom+pozíció alapú kulcs:
+            # - A tartalom (név, hatóanyag, érvényesség) az elsődleges azonosító
+            # - A page+argument kiegészítés garantálja az egyediséget lapozásnál,
+            #   mert a Select$N argument oldalanként ismétlődik (1. oldal Select$1
+            #   == 2. oldal Select$1, de különböző termék!)
+            vkey = (
+                f"name:{texts[1]}|sub:{texts[2]}|"
+                f"validity:{texts[5]}|page:{page_num}|arg:{argument or ''}"
+            )
             rows.append({
                 'source_page': page_num,
                 'source_row_index': idx,
@@ -67,7 +76,7 @@ def extract_rows_from_html(panel_html: str, page_num: int):
                 'list_select_href': select_href,
                 'list_postback_target': target,
                 'list_postback_argument': argument,
-                'variant_key': None # Később fogjuk beállítani a popup-ban, vagy ideiglenesen generáljuk
+                'variant_key': vkey,
             })
     return rows
 
