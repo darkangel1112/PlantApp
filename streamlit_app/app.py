@@ -1,0 +1,246 @@
+"""
+NÉBIH PlantApp – Streamlit offline böngésző
+Belépési pont: streamlit run streamlit_app/app.py
+"""
+import os
+import sys
+
+# PlantApp gyökér elérhetővé tétele (app.* modulokhoz)
+_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+import streamlit as st
+from streamlit_app.db_reader import check_db
+from streamlit_app.components.status_badges import get_status_badge_html
+import streamlit_app.pipeline_runner as runner
+
+# ── Oldal konfig ────────────────────────────────────────────────────────────
+st.set_page_config(
+    page_title="NÉBIH PlantApp",
+    page_icon="🌿",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# ── Globális CSS ─────────────────────────────────────────────────────────────
+st.markdown("""
+<style>
+  /* Alapok */
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+  html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
+
+  /* Sidebar */
+  section[data-testid="stSidebar"] {
+    background: #0f172a !important;
+    border-right: 1px solid #1e293b;
+  }
+  section[data-testid="stSidebar"] * { color: #e2e8f0 !important; }
+
+  /* Fő háttér */
+  .stApp { background: #0a0f1e; }
+
+  /* Metrika kártyák */
+  [data-testid="stMetric"] {
+    background: #111827;
+    border: 1px solid #1f2937;
+    border-radius: 10px;
+    padding: 12px 16px;
+  }
+
+  /* Táblázat fejléc */
+  [data-testid="stDataFrame"] thead th {
+    background: #1e293b !important;
+    color: #94a3b8 !important;
+    font-size: 0.82em !important;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  /* Gombok */
+  .stButton > button {
+    border-radius: 8px;
+    font-weight: 500;
+    transition: all 0.15s ease;
+  }
+  .stButton > button:hover { transform: translateY(-1px); }
+
+  /* Expander */
+  [data-testid="stExpander"] {
+    border: 1px solid #1e293b !important;
+    border-radius: 10px !important;
+    background: #0f172a !important;
+  }
+
+  /* Elválasztó */
+  hr { border-color: #1e293b !important; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: #0f172a; }
+  ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+</style>
+""", unsafe_allow_html=True)
+
+
+# ── Session state init ────────────────────────────────────────────────────────
+def _init_state():
+    defaults = {
+        "current_page": "search",
+        "selected_variant_id": None,
+        "search_page": 0,
+        "mirror_dir": _detect_mirror_dir(),
+    }
+    for k, v in defaults.items():
+        if k not in st.session_state:
+            st.session_state[k] = v
+
+
+def _detect_mirror_dir() -> str:
+    """Megpróbálja automatikusan megtalálni a tükör mappát."""
+    candidates = [
+        os.path.join(_ROOT, "..", "Nebih_offline_Tukor"),
+        os.path.join(_ROOT, "Nebih_offline_Tukor"),
+        os.path.join(_ROOT, "mirror"),
+    ]
+    for c in candidates:
+        c = os.path.abspath(c)
+        db = os.path.join(c, "data", "nebih_mirror.sqlite")
+        if os.path.isfile(db):
+            return c
+    # Fallback: első érvényes mappa
+    for c in candidates:
+        if os.path.isdir(os.path.abspath(c)):
+            return os.path.abspath(c)
+    return os.path.abspath(candidates[0])
+
+
+# ── Sidebar ──────────────────────────────────────────────────────────────────
+def _render_sidebar():
+    with st.sidebar:
+        # Logo / cím
+        st.markdown("""
+        <div style='padding:16px 0 8px;text-align:center;'>
+          <div style='font-size:2.2em;'>🌿</div>
+          <div style='font-size:1.1em;font-weight:700;color:#60a5fa;'>PlantApp</div>
+          <div style='font-size:0.75em;color:#64748b;'>NÉBIH offline tükör</div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        st.divider()
+
+        # Navigáció
+        nav_items = [
+            ("🔍 Keresés", "search"),
+            ("🛠️ Karbantartás", "maintenance"),
+        ]
+        for label, page_id in nav_items:
+            is_active = st.session_state["current_page"] == page_id
+            btn_type = "primary" if is_active else "secondary"
+            if st.button(label, key=f"nav_{page_id}", use_container_width=True, type=btn_type):
+                st.session_state["current_page"] = page_id
+                st.rerun()
+
+        st.divider()
+
+        # Tükör mappa konfig
+        st.markdown("**📂 Tükör mappa**")
+        mirror_dir_input = st.text_input(
+            "Elérési út",
+            value=st.session_state["mirror_dir"],
+            key="mirror_dir_input",
+            label_visibility="collapsed",
+        )
+        if mirror_dir_input != st.session_state["mirror_dir"]:
+            if st.button("✔ Alkalmaz", use_container_width=True):
+                st.session_state["mirror_dir"] = mirror_dir_input
+                st.rerun()
+
+        # DB státusz
+        mirror_dir = st.session_state["mirror_dir"]
+        ok, msg = check_db(mirror_dir)
+        if ok:
+            st.markdown(
+                "<div style='color:#22c55e;font-size:0.82em;padding:6px 0;'>✅ Adatbázis elérhető</div>",
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                f"<div style='color:#ef4444;font-size:0.82em;padding:6px 0;'>❌ {msg}</div>",
+                unsafe_allow_html=True,
+            )
+
+        # Pipeline futás jelző
+        st.divider()
+        if runner.is_running():
+            st.markdown(
+                get_status_badge_html("running") + " &nbsp;Pipeline fut…",
+                unsafe_allow_html=True,
+            )
+            if st.button("⏹ Leállítás", use_container_width=True, type="secondary"):
+                runner.stop_pipeline()
+                st.warning("Leállítási kérés elküldve.")
+        else:
+            last = runner.get_last_status()
+            if last != "idle":
+                st.markdown(
+                    get_status_badge_html(last),
+                    unsafe_allow_html=True,
+                )
+
+        st.divider()
+        st.caption("PlantApp v1.0 · dev ág")
+
+
+# ── Főprogram ────────────────────────────────────────────────────────────────
+def main():
+    _init_state()
+    _render_sidebar()
+
+    mirror_dir = st.session_state["mirror_dir"]
+    ok, db_msg = check_db(mirror_dir)
+    current_page = st.session_state["current_page"]
+
+    # Ha nincs DB és nem a karbantartás oldalon vagyunk
+    if not ok and current_page != "maintenance":
+        st.markdown(
+            f"""
+            <div style='background:#1a0a0a;border:1px solid #7f1d1d;border-radius:12px;
+                        padding:32px;text-align:center;margin:40px auto;max-width:600px;'>
+              <div style='font-size:3em;margin-bottom:12px;'>⚠️</div>
+              <h2 style='color:#fca5a5;'>Adatbázis nem elérhető</h2>
+              <p style='color:#9ca3af;'>{db_msg}</p>
+              <p style='color:#6b7280;font-size:0.9em;'>
+                A Karbantartás oldalon elindíthatod a teljes tükrözést.
+              </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        if st.button("🛠️ Ugrás a Karbantartás oldalra", type="primary"):
+            st.session_state["current_page"] = "maintenance"
+            st.rerun()
+        return
+
+    # Oldal routing
+    if current_page == "search":
+        from streamlit_app.pages import search
+        search.render(mirror_dir)
+
+    elif current_page == "detail":
+        from streamlit_app.pages import detail
+        detail.render(mirror_dir)
+
+    elif current_page == "maintenance":
+        from streamlit_app.pages import maintenance
+        maintenance.render(mirror_dir)
+
+    else:
+        st.error(f"Ismeretlen oldal: {current_page}")
+        st.session_state["current_page"] = "search"
+        st.rerun()
+
+
+if __name__ == "__main__":
+    main()

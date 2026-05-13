@@ -3,3 +3,5 @@ beautifulsoup4
 pandas
 openpyxl
 requests
+streamlit>=1.35.0
+pikepdf            # opcionális: PDF merge (Mód A); ha nincs, fallback lista módra vált

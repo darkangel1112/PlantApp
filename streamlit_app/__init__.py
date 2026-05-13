@@ -1,0 +1,1 @@
+# PlantApp Streamlit böngésző csomag
