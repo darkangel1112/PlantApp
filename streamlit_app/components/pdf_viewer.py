@@ -18,49 +18,66 @@ MAX_MERGE_PAGES = 200
 MAX_MERGE_BYTES = 30 * 1024 * 1024  # 30 MB
 
 
-def _pdf_iframe(url: str, height: int) -> str:
+def _pdf_iframe_html(url: str, height: int) -> str:
     return (
         f'<iframe src="{url}" '
         f'width="100%" height="{height}px" '
-        f'style="border:none;border-radius:8px;background:#1a1a2e;" '
+        f'style="border:none;border-radius:8px;" '
         f'type="application/pdf">'
-        f'<p style="color:#9ca3af;padding:20px;">A böngésző nem tudja megjeleníteni a PDF-et. '
-        f'<a href="{url}" target="_blank">Megnyitás új lapon</a></p>'
         f'</iframe>'
     )
 
 
 def show_pdf(path: str, height: int = 750):
-    """Egy PDF fájlt jelenít meg HTTP iframe-ként (helyi fájlszerverrel)."""
+    """PDF megjelenítés: HTTP fájlszerver URL-lel (st.markdown iframe = nem sandboxolt).
+
+    Fallback sorrend:
+    1. st.markdown iframe http://localhost:PORT/... URL-lel
+    2. os.startfile gomb (rendszer PDF megjelenítő)
+    3. st.download_button
+    """
     if not path or not os.path.isfile(path):
         st.warning(f"📄 PDF fájl nem található: `{path}`")
         return
 
-    mirror_dir = st.session_state.get("mirror_dir", "")
+    shown = False
+    if _fs.is_running():
+        try:
+            url = _fs.get_pdf_url(path)
+            if url:
+                # st.markdown-kal renderelt iframe – NEM sandboxolt, ezért más origin is betölt
+                st.markdown(
+                    _pdf_iframe_html(url, height),
+                    unsafe_allow_html=True,
+                )
+                st.caption(f"📎 [Megnyitás új lapon]({url})  ·  `{os.path.basename(path)}`")
+                shown = True
+        except Exception:
+            pass
 
-    # Fájlszerver URL – ez működik modern böngészőkben
-    if mirror_dir and _fs.is_running():
-        url = _fs.get_pdf_url(path)
-        if url:
-            st.components.v1.html(_pdf_iframe(url, height), height=height + 10, scrolling=False)
-            # Segédlink új lapon nyitáshoz
-            st.caption(f"📎 [Megnyitás új lapon]({url}) &nbsp;|&nbsp; `{os.path.basename(path)}`",
-                       unsafe_allow_html=False)
-            return
-
-    # Fallback: letöltés gomb
-    st.info("💡 A PDF megjelenítéséhez a fájlszervernek el kell indulnia. Töltsd le az alábbi gombbal:")
-    try:
-        with open(path, "rb") as f:
-            data = f.read()
-        st.download_button(
-            label=f"📥 PDF letöltése – {os.path.basename(path)}",
-            data=data,
-            file_name=os.path.basename(path),
-            mime="application/pdf",
-        )
-    except Exception as e:
-        st.error(f"PDF olvasási hiba: {e}")
+    if not shown:
+        # Rendszer PDF megjelenítő gomb
+        col1, col2 = st.columns(2)
+        with col1:
+            if st.button(f"🔍 Megnyitás ({os.path.basename(path)})", key=f"open_{hash(path)}"):
+                try:
+                    import subprocess
+                    subprocess.Popen(["cmd", "/c", "start", "", path], shell=False)
+                except Exception as e:
+                    st.error(f"Megnyitási hiba: {e}")
+        with col2:
+            try:
+                with open(path, "rb") as f:
+                    data = f.read()
+                st.download_button(
+                    label=f"📥 Letöltés",
+                    data=data,
+                    file_name=os.path.basename(path),
+                    mime="application/pdf",
+                    key=f"dl_{hash(path)}",
+                )
+            except Exception as e:
+                st.error(f"PDF olvasási hiba: {e}")
 
 
 def get_pdf_total_pages(pdf_paths: list) -> int:
@@ -87,15 +104,19 @@ def get_pdf_total_bytes(pdf_paths: list) -> int:
     return total
 
 
-def merge_pdfs_temp(pdf_paths: list) -> Optional[str]:
+def merge_pdfs_temp(pdf_paths: list, output_dir: str = None) -> Optional[str]:
     """Összefűzi a PDF-eket egy ideiglenes fájlba (pikepdf).
-    Visszaad temp path-t vagy None-t hiba / hiányzó lib esetén.
+
+    output_dir: ha meg van adva, ott hozza létre a temp fájlt (fontos: legyen
+    ugyanazon a drive-on mint a fájlszerver gyökere, különben os.path.relpath hibát dob).
     """
     if not pdf_paths:
         return None
     try:
         import pikepdf
-        tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False)
+        # output_dir-t használjuk hogy ne kerüljön pl. C:\Temp-be ha a PDFs D:-n vannak
+        tmp_dir = output_dir if (output_dir and os.path.isdir(output_dir)) else None
+        tmp = tempfile.NamedTemporaryFile(suffix=".pdf", delete=False, dir=tmp_dir)
         tmp.close()
         merged = pikepdf.Pdf.new()
         for p in pdf_paths:
@@ -140,9 +161,12 @@ def show_pdfs_merged(pdf_paths: list, height: int = 750):
             f"📄 Összefűzött nézet · {len(existing)} fájl · "
             f"{total_pages} oldal · {total_bytes / 1024:.0f} KB"
         )
-        merged_path = merge_pdfs_temp(existing)
+        # output_dir = mirror_dir, hogy ugyanazon a drive-on legyen a temp fájl
+        mirror_dir = st.session_state.get("mirror_dir") or None
+        merged_path = merge_pdfs_temp(existing, output_dir=mirror_dir)
         if merged_path:
             show_pdf(merged_path, height=height)
+            # Törlés kísérlet (nem baj ha nem sikerül, az OS törli induláskor)
             try:
                 os.unlink(merged_path)
             except Exception:
