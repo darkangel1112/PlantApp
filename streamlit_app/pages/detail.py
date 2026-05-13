@@ -103,12 +103,14 @@ def render(mirror_dir: str):
                 size_kb = (doc.get("file_size") or 0) / 1024
                 lp = doc.get("local_path") or ""
                 exists = os.path.isfile(lp)
+                size_str = f"&nbsp; 💾 {size_kb:.0f} KB" if size_kb > 0 else ""
+                disk_str = "&nbsp; ✔ lemezen" if exists else ""
+                err = doc.get("last_error") or ""
+                err_str = f"<br><span style='color:#ef4444'>{err}</span>" if err else ""
                 st.markdown(
                     f"<div style='padding:4px 0;border-bottom:1px solid #1f2937;font-size:0.85em;'>"
                     f"{emoji} <b>{dname}</b>"
-                    f"{'&nbsp; 💾 ' + f'{size_kb:.0f} KB' if size_kb > 0 else ''}"
-                    f"{'&nbsp; ✔ lemezen' if exists else ''}"
-                    f"{'<br><span style=color:#ef4444>' + (doc.get(\"last_error\") or '') + '</span>' if doc.get('last_error') else ''}"
+                    f"{size_str}{disk_str}{err_str}"
                     f"</div>",
                     unsafe_allow_html=True,
                 )
