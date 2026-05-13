@@ -1,11 +1,15 @@
 """
 NÉBIH PlantApp – Streamlit offline böngésző
-Belépési pont: streamlit run streamlit_app/app.py
+Logika modul – a browser.py hívja meg a main() függvényt.
+
+FONTOS: Ez a fájl nem futtatható közvetlenül streamlit run-nal,
+        mert az app/ csomag névütközést okozna.
+        Használd: streamlit run browser.py
 """
 import os
 import sys
 
-# PlantApp gyökér elérhetővé tétele (app.* modulokhoz)
+# PlantApp gyökér biztosítása sys.path-ban
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
@@ -14,41 +18,25 @@ import streamlit as st
 from streamlit_app.db_reader import check_db
 from streamlit_app.components.status_badges import get_status_badge_html
 import streamlit_app.pipeline_runner as runner
+import streamlit_app.file_server as file_server
 
-# ── Oldal konfig ────────────────────────────────────────────────────────────
-st.set_page_config(
-    page_title="NÉBIH PlantApp",
-    page_icon="🌿",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
-
-# ── Globális CSS ─────────────────────────────────────────────────────────────
-st.markdown("""
+# ── Globális CSS (konstans, main()-ben alkalmazzuk) ──────────────────────────
+_GLOBAL_CSS = """
 <style>
-  /* Alapok */
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
   html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
-
-  /* Sidebar */
   section[data-testid="stSidebar"] {
     background: #0f172a !important;
     border-right: 1px solid #1e293b;
   }
   section[data-testid="stSidebar"] * { color: #e2e8f0 !important; }
-
-  /* Fő háttér */
   .stApp { background: #0a0f1e; }
-
-  /* Metrika kártyák */
   [data-testid="stMetric"] {
     background: #111827;
     border: 1px solid #1f2937;
     border-radius: 10px;
     padding: 12px 16px;
   }
-
-  /* Táblázat fejléc */
   [data-testid="stDataFrame"] thead th {
     background: #1e293b !important;
     color: #94a3b8 !important;
@@ -56,44 +44,48 @@ st.markdown("""
     text-transform: uppercase;
     letter-spacing: 0.05em;
   }
-
-  /* Gombok */
   .stButton > button {
     border-radius: 8px;
     font-weight: 500;
     transition: all 0.15s ease;
   }
   .stButton > button:hover { transform: translateY(-1px); }
-
-  /* Expander */
   [data-testid="stExpander"] {
     border: 1px solid #1e293b !important;
     border-radius: 10px !important;
     background: #0f172a !important;
   }
-
-  /* Elválasztó */
   hr { border-color: #1e293b !important; }
-
-  /* Scrollbar */
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track { background: #0f172a; }
   ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
 </style>
-""", unsafe_allow_html=True)
+"""
+
 
 
 # ── Session state init ────────────────────────────────────────────────────────
 def _init_state():
+    mirror = _detect_mirror_dir()
     defaults = {
         "current_page": "search",
         "selected_variant_id": None,
         "search_page": 0,
-        "mirror_dir": _detect_mirror_dir(),
+        "mirror_dir": mirror,
+        "file_server_port": None,
     }
     for k, v in defaults.items():
         if k not in st.session_state:
             st.session_state[k] = v
+
+    # Fájlszerver indítása (PDF megjelenítéshez)
+    current_mirror = st.session_state["mirror_dir"]
+    if os.path.isdir(current_mirror) and not file_server.is_running():
+        try:
+            port = file_server.start_file_server(current_mirror)
+            st.session_state["file_server_port"] = port
+        except Exception:
+            pass
 
 
 def _detect_mirror_dir() -> str:
@@ -161,12 +153,20 @@ def _render_sidebar():
         ok, msg = check_db(mirror_dir)
         if ok:
             st.markdown(
-                "<div style='color:#22c55e;font-size:0.82em;padding:6px 0;'>✅ Adatbázis elérhető</div>",
+                "<div style='color:#22c55e;font-size:0.82em;padding:4px 0;'>✅ Adatbázis elérhető</div>",
                 unsafe_allow_html=True,
             )
         else:
             st.markdown(
-                f"<div style='color:#ef4444;font-size:0.82em;padding:6px 0;'>❌ {msg}</div>",
+                f"<div style='color:#ef4444;font-size:0.82em;padding:4px 0;'>❌ {msg}</div>",
+                unsafe_allow_html=True,
+            )
+
+        # PDF fájlszerver státusz
+        fs_port = st.session_state.get("file_server_port")
+        if file_server.is_running() and fs_port:
+            st.markdown(
+                f"<div style='color:#60a5fa;font-size:0.78em;padding:2px 0;'>📡 PDF szerver: :{fs_port}</div>",
                 unsafe_allow_html=True,
             )
 
@@ -194,6 +194,14 @@ def _render_sidebar():
 
 # ── Főprogram ────────────────────────────────────────────────────────────────
 def main():
+    # Oldal konfig – csak egyszer hívható, az első Streamlit hívásnak kell lennie
+    st.set_page_config(
+        page_title="NÉBIH PlantApp",
+        page_icon="🌿",
+        layout="wide",
+        initial_sidebar_state="expanded",
+    )
+    st.markdown(_GLOBAL_CSS, unsafe_allow_html=True)
     _init_state()
     _render_sidebar()
 
