@@ -146,3 +146,23 @@ def get_log_lines(max_lines: int = 150) -> list:
             break
         lines.append(line)
     return lines[-max_lines:]
+
+
+def set_ignored(mirror_dir: str, variant_ids: list = None, document_ids: list = None) -> tuple:
+    """Megjelöli a megadott variánsokat és/vagy dokumentumokat 'ignored' státuszba.
+    Az ignored elemeket a pipeline nem próbálja újra letölteni.
+
+    Returns:
+        (ok: bool, message: str)
+    """
+    try:
+        from app.database import DatabaseManager
+        db_path = os.path.join(os.path.abspath(mirror_dir), "data", "nebih_mirror.sqlite")
+        db = DatabaseManager(db_path)
+        db.set_ignored(variant_ids=variant_ids or [], document_ids=document_ids or [])
+        v_count = len(variant_ids or [])
+        d_count = len(document_ids or [])
+        return True, f"{v_count} variáns és {d_count} dokumentum figyelmen kívül hagyva."
+    except Exception as e:
+        return False, f"Hiba az ignored beállításakor: {e}"
+

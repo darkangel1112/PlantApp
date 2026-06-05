@@ -256,12 +256,14 @@ class DatabaseManager:
 
     # ------------------------------------------------------------------
     def get_pending_variants(self, include_failed: bool = False):
+        """Visszaadja a feldolgozandó variánsokat. Az 'ignored' státuszúak mindig ki vannak zárva."""
         with self._get_conn() as conn:
             c = conn.cursor()
             if include_failed:
                 c.execute("""
                     SELECT * FROM variants
                     WHERE status IN ('pending', 'retry_pending', 'failed')
+                      AND status != 'ignored'
                 """)
             else:
                 c.execute("""
@@ -284,10 +286,11 @@ class DatabaseManager:
             return dict(row) if row else None
 
     def get_pending_documents(self, include_failed: bool = False):
+        """Visszaadja a letöltendő dokumentumokat. Az 'ignored' státuszúak mindig ki vannak zárva."""
         with self._get_conn() as conn:
             c = conn.cursor()
             if include_failed:
-                c.execute("SELECT * FROM documents WHERE status IN ('pending', 'retry_pending', 'failed')")
+                c.execute("SELECT * FROM documents WHERE status IN ('pending', 'retry_pending', 'failed') AND status != 'ignored'")
             else:
                 c.execute("SELECT * FROM documents WHERE status IN ('pending', 'retry_pending')")
             return [dict(r) for r in c.fetchall()]
@@ -313,6 +316,58 @@ class DatabaseManager:
             c.execute("UPDATE variants SET status = 'pending' WHERE status = 'in_progress'")
             c.execute("UPDATE documents SET status = 'retry_pending' WHERE status = 'in_progress'")
             conn.commit()
+
+    # ------------------------------------------------------------------
+    def get_failed_variants(self) -> list:
+        """Visszaadja a failed státuszú variánsokat a hiba részleteivel (UI-hoz)."""
+        with self._get_conn() as conn:
+            c = conn.cursor()
+            c.execute("""
+                SELECT id, name, permit_number, permit_type, error_count, last_error
+                FROM variants
+                WHERE status = 'failed'
+                ORDER BY name COLLATE NOCASE
+            """)
+            return [dict(r) for r in c.fetchall()]
+
+    def get_failed_documents(self) -> list:
+        """Visszaadja a failed státuszú dokumentumokat a hiba részleteivel (UI-hoz)."""
+        with self._get_conn() as conn:
+            c = conn.cursor()
+            c.execute("""
+                SELECT d.id, d.document_name, d.document_url,
+                       d.error_count, d.last_error,
+                       v.name as variant_name, v.permit_number
+                FROM documents d
+                JOIN variants v ON v.id = d.variant_id
+                WHERE d.status = 'failed'
+                ORDER BY v.name COLLATE NOCASE, d.document_name COLLATE NOCASE
+            """)
+            return [dict(r) for r in c.fetchall()]
+
+    def set_ignored(self, variant_ids: list = None, document_ids: list = None):
+        """Megjelöli a megadott variánsokat és/vagy dokumentumokat 'ignored' státuszba.
+        Az ignored elemeket a pipeline nem próbálja újra letölteni.
+        """
+        with self._get_conn() as conn:
+            c = conn.cursor()
+            if variant_ids:
+                placeholders = ','.join('?' * len(variant_ids))
+                c.execute(
+                    f"UPDATE variants SET status = 'ignored' WHERE id IN ({placeholders})",
+                    variant_ids
+                )
+            if document_ids:
+                placeholders = ','.join('?' * len(document_ids))
+                c.execute(
+                    f"UPDATE documents SET status = 'ignored' WHERE id IN ({placeholders})",
+                    document_ids
+                )
+            conn.commit()
+            logger.info(
+                f"Ignored: {len(variant_ids or [])} variáns, "
+                f"{len(document_ids or [])} dokumentum."
+            )
 
     # ------------------------------------------------------------------
     def update_variant(self, variant_id: int, **kwargs):

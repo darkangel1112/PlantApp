@@ -179,14 +179,22 @@ def get_db_stats(mirror_dir: str) -> dict:
         c.execute("SELECT status, COUNT(*) as cnt FROM documents GROUP BY status")
         stats['documents_by_status'] = {row[0]: row[1] for row in c.fetchall()}
 
-        c.execute("SELECT COUNT(*) FROM variants")
+        # Összesített számok – ignored nélkül
+        c.execute("SELECT COUNT(*) FROM variants WHERE status != 'ignored'")
         stats['total_variants'] = c.fetchone()[0]
 
-        c.execute("SELECT COUNT(*) FROM documents")
+        c.execute("SELECT COUNT(*) FROM documents WHERE status != 'ignored'")
         stats['total_documents'] = c.fetchone()[0]
 
         c.execute("SELECT COUNT(*) FROM variants WHERE duplicate_of_variant_id IS NOT NULL")
         stats['total_duplicates'] = c.fetchone()[0]
+
+        # Ignored számok (külön)
+        c.execute("SELECT COUNT(*) FROM variants WHERE status = 'ignored'")
+        stats['ignored_variants'] = c.fetchone()[0]
+
+        c.execute("SELECT COUNT(*) FROM documents WHERE status = 'ignored'")
+        stats['ignored_documents'] = c.fetchone()[0]
 
         conn.close()
         return stats
@@ -210,3 +218,61 @@ def get_recent_runs(mirror_dir: str, limit: int = 10) -> list:
         return rows
     except Exception:
         return []
+
+
+_ERROR_TYPE_MAP = [
+    ("Nem talalhato a megfelelo sor",   "\U0001f6ab Nincs benne a NEBIH-ben"),
+    ("Nem található a megfelelő sor",   "\U0001f6ab Nincs benne a NÉBIH-ben"),
+    ("Nem PDF tartalom",                "\U0001f4c4 PDF nem elérhető a szerveren"),
+    ("TimeoutError",                    "\u23f0 Időtúllépés (szerver nem válaszolt)"),
+    ("ConnectionError",                 "\U0001f4f5 Hálózati hiba"),
+]
+
+
+def _classify_error(last_error: str) -> str:
+    """Hiba szöveg általánosítása ember-barát címkére."""
+    if not last_error:
+        return "\u2753 Ismeretlen hiba"
+    for keyword, label in _ERROR_TYPE_MAP:
+        if keyword.lower() in last_error.lower():
+            return label
+    short = last_error[:80].replace('\n', ' ')
+    return f"\u26a0\ufe0f {short}"
+
+
+def get_failed_items(mirror_dir: str) -> dict:
+    """Visszaadja az összes failed státuszú variánst és dokumentumot,
+    ember-barát hiba címkével ellátva. A maintenance dialog használja.
+    """
+    try:
+        conn = _get_conn(mirror_dir)
+        c = conn.cursor()
+
+        c.execute("""
+            SELECT id, name, permit_number, permit_type, error_count, last_error
+            FROM variants
+            WHERE status = 'failed'
+            ORDER BY name COLLATE NOCASE
+        """)
+        raw_variants = [dict(r) for r in c.fetchall()]
+
+        c.execute("""
+            SELECT d.id, d.document_name, d.document_url,
+                   d.error_count, d.last_error,
+                   v.name as variant_name, v.permit_number
+            FROM documents d
+            JOIN variants v ON v.id = d.variant_id
+            WHERE d.status = 'failed'
+            ORDER BY v.name COLLATE NOCASE, d.document_name COLLATE NOCASE
+        """)
+        raw_docs = [dict(r) for r in c.fetchall()]
+        conn.close()
+
+        for v in raw_variants:
+            v['error_label'] = _classify_error(v.get('last_error', ''))
+        for d in raw_docs:
+            d['error_label'] = _classify_error(d.get('last_error', ''))
+
+        return {'variants': raw_variants, 'documents': raw_docs}
+    except Exception:
+        return {'variants': [], 'documents': []}

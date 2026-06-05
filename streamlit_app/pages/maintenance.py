@@ -1,12 +1,83 @@
 """Tükör karbantartás oldal – DB statisztikák, pipeline vezérlés, log tail."""
 import time
 import streamlit as st
-from streamlit_app.db_reader import get_db_stats, get_recent_runs
+from streamlit_app.db_reader import get_db_stats, get_recent_runs, get_failed_items
 from streamlit_app.components.status_badges import get_status_badge_html, get_status_emoji
 import streamlit_app.pipeline_runner as runner
 
-# Automatikus frissítés futás alatt (ms)
-_AUTO_REFRESH_MS = 3000
+
+@st.dialog("⚠️ Hibás elemek kezelése", width="large")
+def _failed_items_dialog(mirror_dir: str):
+    """Dialog a failed státuszú variánsok és dokumentumok áttekintéséhez.
+    A felhasználó kijelölheti melyiket hagyja figyelmen kívül ('ignored' státusz).
+    Az ignored elemek nem kerülnek újrapróbálásra a retry futásnál.
+    """
+    failed = get_failed_items(mirror_dir)
+    variants  = failed.get('variants', [])
+    documents = failed.get('documents', [])
+
+    if not variants and not documents:
+        st.success("Nincs hibás elem az adatbázisban.")
+        return
+
+    sel_variants  = []
+    sel_documents = []
+
+    # ── Hibás popup-ok ──────────────────────────────────────────────
+    if variants:
+        st.markdown(f"#### 🌐 Hibás popup-ok ({len(variants)} db)")
+        st.caption("Jelöld be amelyeket figyelmen kívül akarsz hagyni (nem próbálja újra letölteni).")
+        for v in variants:
+            col1, col2 = st.columns([0.05, 0.95])
+            with col1:
+                checked = st.checkbox("", key=f"v_{v['id']}", label_visibility="collapsed")
+            with col2:
+                st.markdown(
+                    f"**{v['name']}** &nbsp; "
+                    f"<span style='color:#6b7280;font-size:0.85em;'>{v.get('permit_number','') or ''} | "
+                    f"{v.get('permit_type','') or ''}</span><br>"
+                    f"<span style='color:#ef4444;font-size:0.85em;'>{v['error_label']}</span>",
+                    unsafe_allow_html=True,
+                )
+            if checked:
+                sel_variants.append(v['id'])
+
+    # ── Hibás PDF-ek ─────────────────────────────────────────────────
+    if documents:
+        st.markdown(f"#### 📄 Hibás PDF-ek ({len(documents)} db)")
+        st.caption("Jelöld be amelyeket figyelmen kívül akarsz hagyni.")
+        for d in documents:
+            col1, col2 = st.columns([0.05, 0.95])
+            with col1:
+                checked = st.checkbox("", key=f"d_{d['id']}", label_visibility="collapsed")
+            with col2:
+                st.markdown(
+                    f"**{d.get('document_name', '?')}** &nbsp; "
+                    f"<span style='color:#6b7280;font-size:0.85em;'>{d.get('variant_name','')} | "
+                    f"{d.get('permit_number','') or ''}</span><br>"
+                    f"<span style='color:#ef4444;font-size:0.85em;'>{d['error_label']}</span>",
+                    unsafe_allow_html=True,
+                )
+            if checked:
+                sel_documents.append(d['id'])
+
+    # ── Akció gomb ───────────────────────────────────────────────────
+    st.divider()
+    total_selected = len(sel_variants) + len(sel_documents)
+    disabled = total_selected == 0
+
+    if st.button(
+        f"🚫 Kijelöltek figyelmen kívül hagyása ({total_selected} elem)",
+        type="primary",
+        disabled=disabled,
+        key="btn_ignore_selected",
+    ):
+        ok, msg = runner.set_ignored(mirror_dir, sel_variants, sel_documents)
+        if ok:
+            st.success(msg)
+            st.rerun()
+        else:
+            st.error(msg)
 
 
 def _stat_card(label: str, value, color: str = "#f9fafb"):
@@ -65,7 +136,7 @@ def render(mirror_dir: str):
             get_status_badge_html("running") + " &nbsp; Pipeline fut…",
             unsafe_allow_html=True,
         )
-        if st.button("⏹ Leállítás", type="secondary", use_container_width=False):
+        if st.button("⏹ Leállítás", type="secondary"):
             runner.stop_pipeline()
             st.warning("Leállítási kérés elküldve…")
     else:
@@ -105,7 +176,7 @@ def render(mirror_dir: str):
         bcol1, bcol2, bcol3 = st.columns(3)
 
         with bcol1:
-            if st.button("🔄 Frissítés / Teljes tükrözés", use_container_width=True, type="primary"):
+            if st.button("🔄 Frissítés / Teljes tükrözés", width="stretch", type="primary"):
                 if is_unlimited:
                     st.session_state["confirm_mode"] = "full_sync"
                 else:
@@ -114,7 +185,7 @@ def render(mirror_dir: str):
                     st.rerun()
 
         with bcol2:
-            if st.button("▶ Folytatás (Resume)", use_container_width=True):
+            if st.button("▶ Folytatás (Resume)", width="stretch"):
                 if is_unlimited:
                     st.session_state["confirm_mode"] = "resume"
                 else:
@@ -123,21 +194,18 @@ def render(mirror_dir: str):
                     st.rerun()
 
         with bcol3:
-            if st.button("🔁 Hibás elemek újrapróbálása", use_container_width=True):
-                if is_unlimited:
-                    st.session_state["confirm_mode"] = "retry"
-                else:
-                    ok, msg = runner.start_pipeline("retry", mirror_dir, **limits)
-                    st.success(msg) if ok else st.error(msg)
-                    st.rerun()
+            # Retry: nem kér megerősítést, a hibás elemek száma ismert
+            if st.button("🔁 Hibás elemek újrapróbálása", width="stretch"):
+                ok, msg = runner.start_pipeline("retry", mirror_dir, **limits)
+                st.success(msg) if ok else st.error(msg)
+                st.rerun()
 
-        # Megerősítési dialog korlátlan futásnál
+        # Megerősítési dialog korlátlan futásnál (csak full_sync és resume)
         confirm_mode = st.session_state.get("confirm_mode")
-        if confirm_mode:
+        if confirm_mode and confirm_mode in ("full_sync", "resume"):
             mode_labels = {
                 "full_sync": "Teljes tükrözés (korlátlan)",
                 "resume": "Folytatás (korlátlan)",
-                "retry": "Hibás elemek újrapróbálása (korlátlan)",
             }
             st.warning(
                 f"⚠️ **{mode_labels.get(confirm_mode, confirm_mode)}** – "
@@ -145,17 +213,30 @@ def render(mirror_dir: str):
             )
             cc1, cc2 = st.columns(2)
             with cc1:
-                if st.button("✅ Igen, indítás", type="primary", use_container_width=True):
+                if st.button("✅ Igen, indítás", type="primary", width="stretch"):
                     ok, msg = runner.start_pipeline(confirm_mode, mirror_dir, **limits)
                     del st.session_state["confirm_mode"]
                     st.success(msg) if ok else st.error(msg)
                     st.rerun()
             with cc2:
-                if st.button("❌ Mégse", use_container_width=True):
+                if st.button("❌ Mégse", width="stretch"):
                     del st.session_state["confirm_mode"]
                     st.rerun()
 
     st.divider()
+
+    failed_counts = get_failed_items(mirror_dir)
+    failed_v = len(failed_counts.get('variants', []))
+    failed_d = len(failed_counts.get('documents', []))
+    total_failed = failed_v + failed_d
+    btn_label = (
+        f"⚠️ Hibás elemek kezelése ({failed_v} popup, {failed_d} PDF)"
+        if total_failed > 0
+        else "✅ Nincs hibás elem"
+    )
+    if st.button(btn_label, disabled=(total_failed == 0), key="btn_open_failed_dialog"):
+        _failed_items_dialog(mirror_dir)
+
 
     # ---- Log tail ----
     st.markdown("### 📜 Pipeline napló")
@@ -167,13 +248,11 @@ def render(mirror_dir: str):
     else:
         st.caption("Nincs log üzenet (a pipeline napló itt jelenik meg futás közben).")
 
-    # Auto-refresh futás közben
+    # Auto-refresh futás közben – st.rerun() natívan újrarendereli az oldalt
     if is_running:
-        time.sleep(0.1)
-        st.markdown(
-            f"<script>setTimeout(()=>window.location.reload(), {_AUTO_REFRESH_MS});</script>",
-            unsafe_allow_html=True,
-        )
+        time.sleep(3)
+        st.rerun()
+
 
     st.divider()
 
