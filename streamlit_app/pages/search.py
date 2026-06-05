@@ -52,7 +52,7 @@ def render(mirror_dir: str):
                 disabled=hide_dup
             )
         with btn_col:
-            search_btn = st.button("🔍 Keresés", type="primary", use_container_width=True)
+            search_btn = st.button("🔍 Keresés", type="primary", width="stretch")
 
     if search_btn:
         st.session_state["search_page"] = 0
@@ -127,7 +127,7 @@ def render(mirror_dir: str):
     # Kattintható táblázat
     event = st.dataframe(
         display_df[show_cols],
-        use_container_width=True,
+        width="stretch",
         hide_index=True,
         on_select="rerun",
         selection_mode="single-row",
@@ -146,7 +146,7 @@ def render(mirror_dir: str):
     # ---- Lapozó ----
     p_prev, p_info, p_next = st.columns([1, 2, 1])
     with p_prev:
-        if st.button("◀ Előző", disabled=(page == 0), use_container_width=True):
+        if st.button("◀ Előző", disabled=(page == 0), width="stretch"):
             st.session_state["search_page"] = max(0, page - 1)
             st.rerun()
     with p_info:
@@ -157,7 +157,7 @@ def render(mirror_dir: str):
         )
     with p_next:
         if st.button(
-            "Következő ▶", disabled=(page >= total_pages - 1), use_container_width=True
+            "Következő ▶", disabled=(page >= total_pages - 1), width="stretch"
         ):
             st.session_state["search_page"] = page + 1
             st.rerun()

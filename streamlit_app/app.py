@@ -59,6 +59,69 @@ _GLOBAL_CSS = """
   ::-webkit-scrollbar { width: 6px; height: 6px; }
   ::-webkit-scrollbar-track { background: #0f172a; }
   ::-webkit-scrollbar-thumb { background: #334155; border-radius: 3px; }
+
+  /* ── Fő tartalomterület feljebb (Deploy gombbal egy vonalba) ── */
+  header[data-testid="stHeader"] {
+    background: transparent !important;
+  }
+  .main .block-container {
+    padding-top: 1rem !important;
+    padding-bottom: 0.5rem !important;
+  }
+
+  /* ── Dialog / Modal átlátszó glassmorphism stílus ── */
+  div[data-baseweb="modal"] > div:first-child {
+    background-color: rgba(5, 10, 20, 0.65) !important;
+    backdrop-filter: blur(6px);
+  }
+  div[data-baseweb="dialog"] {
+    background: rgba(10, 15, 30, 0.92) !important;
+    border: 1px solid #1e293b !important;
+    border-radius: 14px !important;
+    box-shadow: 0 25px 60px rgba(0,0,0,0.6) !important;
+    backdrop-filter: blur(10px);
+  }
+  div[data-baseweb="dialog"] [data-testid="stDialogTitle"] {
+    color: #60a5fa !important;
+    font-weight: 600;
+  }
+  div[data-baseweb="dialog"] [data-testid="stDialogContent"] {
+    background: transparent !important;
+  }
+
+  /* ── Keresési mezők: input és selectbox keretek ── */
+  [data-testid="stExpander"] input[type="text"],
+  [data-testid="stExpander"] textarea,
+  [data-testid="stExpander"] [data-baseweb="input"] > div,
+  [data-testid="stExpander"] [data-baseweb="base-input"] {
+    background: #111827 !important;
+    border: 1px solid #334155 !important;
+    border-radius: 8px !important;
+    color: #e2e8f0 !important;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+  }
+  [data-testid="stExpander"] input[type="text"]:focus,
+  [data-testid="stExpander"] textarea:focus,
+  [data-testid="stExpander"] [data-baseweb="base-input"]:focus-within {
+    border-color: #3b82f6 !important;
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.15) !important;
+    outline: none !important;
+  }
+  /* selectbox (legördülő) keret */
+  [data-testid="stExpander"] [data-baseweb="select"] > div:first-child {
+    background: #111827 !important;
+    border: 1px solid #334155 !important;
+    border-radius: 8px !important;
+    color: #e2e8f0 !important;
+    transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+  }
+  [data-testid="stExpander"] [data-baseweb="select"] > div:first-child:hover {
+    border-color: #4b6b8b !important;
+  }
+  [data-testid="stExpander"] [data-baseweb="select"] > div:first-child:focus-within {
+    border-color: #3b82f6 !important;
+    box-shadow: 0 0 0 3px rgba(59,130,246,0.15) !important;
+  }
 </style>
 """
 
@@ -129,7 +192,7 @@ def _render_sidebar():
         for label, page_id in nav_items:
             is_active = st.session_state["current_page"] == page_id
             btn_type = "primary" if is_active else "secondary"
-            if st.button(label, key=f"nav_{page_id}", use_container_width=True, type=btn_type):
+            if st.button(label, key=f"nav_{page_id}", width="stretch", type=btn_type):
                 st.session_state["current_page"] = page_id
                 st.rerun()
 
@@ -144,7 +207,7 @@ def _render_sidebar():
             label_visibility="collapsed",
         )
         if mirror_dir_input != st.session_state["mirror_dir"]:
-            if st.button("✔ Alkalmaz", use_container_width=True):
+            if st.button("✔ Alkalmaz", width="stretch"):
                 st.session_state["mirror_dir"] = mirror_dir_input
                 st.rerun()
 
@@ -177,7 +240,7 @@ def _render_sidebar():
                 get_status_badge_html("running") + " &nbsp;Pipeline fut…",
                 unsafe_allow_html=True,
             )
-            if st.button("⏹ Leállítás", use_container_width=True, type="secondary"):
+            if st.button("⏹ Leállítás", width="stretch", type="secondary"):
                 runner.stop_pipeline()
                 st.warning("Leállítási kérés elküldve.")
         else:
