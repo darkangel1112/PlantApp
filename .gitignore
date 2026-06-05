@@ -8,8 +8,11 @@ __pycache__/
 venv/
 env/
 
-# Adatbázis és adatfájlok (opcionális – ha nem akarod követni)
-# data/
+# Helyi konfiguráció (gépenként eltérő)
+plantapp_port.cfg
+
+# Letükrözött adatok (nagy méret, nem verziókövetett)
+Nebih_offline_Tukor/
 
 # Log fájlok
 *.log
@@ -17,3 +20,4 @@ env/
 # OS fájlok
 .DS_Store
 Thumbs.db
+
