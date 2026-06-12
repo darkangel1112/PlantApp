@@ -15,7 +15,7 @@ Ellenőrzi a Python-t, telepíti a csomagokat és a Playwright böngészőt.
 
 ### 2. Indítás
 ```
-PlantApp_Indito.bat
+start_plantapp.bat
 ```
 Elindítja a szervert és megnyitja a böngészőt. Asztalra is ki lehet tenni parancsikonként.
 
@@ -52,7 +52,7 @@ Elindítja a szervert és megnyitja a böngészőt. Asztalra is ki lehet tenni p
 ```
 PlantApp/
 ├── install.bat              # Egyszeri telepítő
-├── PlantApp_Indito.bat      # Napi indító (asztalra tehető)
+├── start_plantapp.bat       # Napi indító
 ├── browser.py               # Streamlit belépési pont
 ├── requirements.txt         # Python csomagok
 ├── .streamlit/config.toml   # Streamlit beállítások
