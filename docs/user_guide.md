@@ -1,199 +1,69 @@
-# 📖 Felhasználói kézikönyv – PlantApp
+# PlantApp – felhasználói kézikönyv
 
-## Tartalomjegyzék
-1. [Telepítés](#1-telepítés)
-2. [Első indítás és adatbázis feltöltés](#2-első-indítás)
-3. [Keresés és szűrés](#3-keresés-és-szűrés)
-4. [Termék részletek](#4-termék-részletek)
-5. [Törzskönyv megtekintése](#5-törzskönyv-megtekintése)
-6. [PDF megjelenítő](#6-pdf-megjelenítő)
-7. [Karbantartás oldal](#7-karbantartás-oldal)
-8. [Hibás elemek kezelése](#8-hibás-elemek-kezelése)
-9. [Gyakori kérdések](#9-gyakori-kérdések)
+## 1. Telepítés és indítás
 
----
+**Előfeltételek:** Windows 10/11, Python 3.9 vagy újabb, valamint internetkapcsolat az egyszeri telepítéshez és az adatfrissítéshez.
 
-## 1. Telepítés
+1. Másold a teljes projektmappát a gépre.
+2. Futtasd az `install.bat` fájlt. A csomagok és a Chromium a projekt `.venv` mappájába kerülnek.
+3. Indítsd el a `start_plantapp.bat` fájlt. A szerver rejtetten, háttérben fut, és csak az indítás sikeres ellenőrzése után nyitja meg a böngészőt.
+4. A szerver leállításához futtasd a `stop_plantapp.bat` fájlt. Az indítási és hibaüzenetek a `logs/` mappában is megtalálhatók.
 
-### Előfeltételek
-- Windows 10 vagy 11 (64-bit)
-- [Python 3.9 vagy újabb](https://www.python.org/downloads/) – **telepítéskor pipáld be az "Add Python to PATH" lehetőséget!**
-- Internetkapcsolat
+Alapértelmezett cím: `http://127.0.0.1:8501`. Ha ez a port foglalt, a `PLANTAPP_PORT` környezeti változóval másik, 1024–65535 közötti port adható meg.
 
-### Lépések
+## 2. Tükörmappa és offline használat
 
-**1.** Töltsd le / másold a PlantApp mappát a kívánt helyre.
+Alapértelmezett adatkönyvtár: `%USERPROFILE%\NÉBIH_Offline_Tükör`. A `NEBIH_TARGET_DIR` környezeti változó felülírhatja. A bal oldali **Tükör mappa** mezőben válaszd ki a megfelelő mappát, majd alkalmazd az útvonalat.
 
-**2.** Futtasd az `install.bat` fájlt (dupla kattintás):
-- Ellenőrzi a Python telepítést
-- Telepíti a szükséges Python csomagokat
-- Telepíti a Playwright Chromium böngészőt (a NÉBIH scraping-hez)
+Ha a helyi adatbázisban már szerepelnek a termékek, a keresés, a lementett popup-adatlapok és PDF-ek internet nélkül is megnyithatók. A NÉBIH-lista vagy a fájlok frissítéséhez internet kell. Első használatkor üres adatbázisnál végezz teljes tükrözést.
 
-**3.** A telepítő végén megjelenik egy figyelmeztetés az első adatbázis-letükrözésről – olvasd el!
+## 3. Keresés
 
----
+A **Keresés** oldalon a szűrők részleges név-, engedélyszám- és hatóanyag-egyezést, valamint terméktípus-, rendeltetés-, drónos kijuttatás- és popup-letöltési státuszt kínálnak. A duplikátumok külön elrejthetők vagy önállóan megjeleníthetők. Az eredménylista 50 soronként lapozható; egy sor kijelölése megnyitja a részletes adatlapot.
 
-## 2. Első indítás
+A táblázat oszlopai: szer neve, hatóanyag, típus, rendeltetés, érvényesség, AKG, AÖP 1 méhveszély, AÖP 4 forgatás nélkül, AÖP 5 biológiai ágens, öko, drónos kijuttatás, engedélyszám, letöltési státusz és PDF-állapot.
 
-### Az alkalmazás elindítása
+Az állapotjelzések: `Igen`, `Nem`, `Lejárt`; `—` jelöli a hiányzó vagy a régi adatbázisban még nem rögzített értéket. A NÉBIH-lista állapotjelzése nem helyettesíti az engedély teljes szövegének ellenőrzését.
 
-Kattints duplán a **`PlantApp_Indito.bat`** fájlra (asztalra is elhelyezheted parancsikonként).
+## 4. Részletek, popup és PDF
 
-Az alkalmazás megnyílik a böngészőben: `http://localhost:8501`
+A részletes oldal mutatja az engedélyadatokat és a letöltött dokumentumok számlálóit. A **Törzskönyv megnyitása** gomb a mentett popup HTML-ből állítja elő az adatlap nézetét. A PDF-választó a variánshoz mentett fájlokat nyitja meg; ha telepítve van a `pikepdf`, az összefűzött nézet is választható.
 
-### ⚠️ Fontos: Az adatbázis első feltöltése
+Ha a popup vagy valamelyik PDF még nincs letöltve, indíts folytatást a Karbantartás oldalon. A letöltés sikertelenségét az adott rekord `failed` státusza és a futásnapló mutatja.
 
-**Első indításkor az adatbázis üres.** Mielőtt keresnél, le kell tükrözni a NÉBIH adatait.
+## 5. Karbantartás és frissítés
 
-> [!CAUTION]
-> **Az első teljes letükrözés 4–8 óra is lehet!**  
-> Ajánlott éjszakára hagyni futni, miközben a számítógép bekapcsolva marad.
+- **Teljes tükrözés:** újra lekéri a NÉBIH-terméklistát és annak listaoszlopait, majd feldolgozza a függő popup HTML-eket és dokumentum-PDF-eket. Az üres lista automatikusan lapoz az utolsó találatig. Több órát is tarthat.
+- **Folytatás:** a függőben lévő popupokat és PDF-eket dolgozza fel; a listát nem tölti le újra.
+- **Hibás elemek újrapróbálása:** megkísérli ismét letölteni a hibás rekordokat.
+- **Leállítás:** megszakítási kérést küld a pipeline-nak. A már sikeresen mentett eredmények megmaradnak, a folytatás később indítható.
+- **Tesztlimitek:** a listaoldalak, popupok és PDF-ek külön korlátozhatók. A `0` érték korlátlan futást jelent.
 
-**Lépések az első feltöltéshez:**
-1. Nyisd meg a **Karbantartás** menüpontot (bal oldali sávban)
-2. Kattints a **🔄 Frissítés / Teljes tükrözés** gombra
-3. Erősítsd meg a megerősítő dialógban
-4. Hagyd futni – a Pipeline napló mutatja az előrehaladást
+A frissítés közben a bal oldali jelző és a Karbantartás oldali napló mutatja a futást. Ne állítsd le a számítógépet, és ne töröld a tükörmappát, amíg letöltés fut.
 
----
+**Fontos:** a már `done` állapotú popupokat és PDF-eket a teljes tükrözés nem tölti le ismét; a teljes frissítés a lista mezőit frissíti, az új vagy függő anyagokat dolgozza fel. A hibás rekordokhoz használd az újrapróbálást.
 
-## 3. Keresés és szűrés
+## 6. Státuszok és hibás elemek
 
-A **Keresés** oldalon (bal oldali menü) szűrhetsz:
+- `pending`, `retry_pending`: feldolgozásra vár.
+- `in_progress`: éppen letöltés alatt áll.
+- `done`: sikeresen letöltve.
+- `failed`: a letöltés vagy ellenőrzés hibára futott.
+- `ignored`: kézi kihagyás; a pipeline nem próbálja újra.
 
-| Szűrő | Leírás |
+A **Hibás elemek kezelése** ablakban a hibás popupok és PDF-ek kihagyásra jelölhetők. Ha a NÉBIH később ismét elérhetővé tesz egy dokumentumot, használd a hibás elemek újrapróbálását.
+
+## 7. Hibaelhárítás
+
+| Tünet | Teendő |
 |---|---|
-| Szer neve | Részleges egyezés (pl. "solo" megtalálja a "480-Solo"-t) |
-| Engedélyszám | Részleges egyezés |
-| Hatóanyag | Részleges egyezés |
-| Termék típusa | Legördülő lista |
-| Felhasználás célja | Legördülő lista |
-| Popup státusz | pending / done / failed / ignored |
-| Duplikátok elrejtése | Azonos tartalmú variánsokat elrejti |
-| Csak duplikátok | Csak a duplikátumokat mutatja |
+| Adatbázis nem elérhető | Ellenőrizd a bal oldali tükörmappa-útvonalat; üres adatbázisnál futtass teljes tükrözést. |
+| Nem indul a szerver | Futtasd újra az `install.bat` fájlt, majd nézd meg a `logs/` mappa legfrissebb naplóját. |
+| Foglalt a 8501-es port | Állíts be másik `PLANTAPP_PORT` értéket, vagy állítsd le a korábbi PlantApp-példányt. |
+| Nincs találat / a listaolvasás hibázik | Ellenőrizd az internetet és a Karbantartás naplóját. Ha a NÉBIH felülete változott, a scraper frissítése lehet szükséges. |
+| PDF nem jelenik meg | Ellenőrizd a PDF státuszát; hibás állapot esetén indíts újrapróbálást. |
+| A drón vagy más új oszlop üres | Régebbi adatbázisnál indíts teljes tükrözést; a már letöltött adatok visszamenőleg nem tartalmaznak új mezőket. |
 
-### Eredmény lista
+## 8. Adatmegőrzés
 
-Az eredmény egy táblázatban jelenik meg, oldalanként 50 sorral.  
-A **Státusz** oszlop mutatja hogy a Törzskönyv popup letöltve-e:
-- ✅ `done` – letöltve, megtekinthető
-- ⏳ `pending` – még nem töltötte le
-- ❌ `failed` – hiba lépett fel
-- 🚫 `ignored` – figyelmen kívül hagyva
-
-### Termék megnyitása
-
-Kattints bármelyik sorra a táblázatban – megnyílik a részletes nézet.
-
----
-
-## 4. Termék részletek
-
-A részletes nézet két hasábra osztott:
-
-**Bal hasáb:**
-- Engedélyokirat adatok (szám, típus, érvényesség, tulajdonos stb.)
-- Kapcsolódó dokumentumok listája (PDF-ek) státusszal
-- **Törzskönyv megnyitása** gomb (ha elérhető)
-
-**Jobb hasáb:**
-- PDF megjelenítő
-
-### Variáns váltás
-
-Ha egy terméknek több variánsa van (pl. különböző hatóanyag-tartalmak), a jobb felső sarokban található legördülőből válthatsz köztük.
-
----
-
-## 5. Törzskönyv megtekintése
-
-A **🌿 Törzskönyv megnyitása** gombra kattintva az alkalmazáson belül, felugró ablakban jelenik meg a NÉBIH Törzskönyv adatlap:
-
-- Engedély adatok
-- Hatóanyag összetétel
-- Kultúrák és kártevők
-- Várakozási idők
-- Forgalmazási kategória
-
-> [!NOTE]
-> A Törzskönyv csak akkor érhető el, ha az adatbázisban a popup státusza `done`.  
-> Ha `pending`, a Karbantartás oldalon futtatott pipeline tölti le.
-
----
-
-## 6. PDF megjelenítő
-
-A jobb hasábban a PDF fájlok megjeleníthetők:
-
-- **Egyedi PDF**: a legördülőből válaszd ki
-- **Összefűzött nézet**: minden PDF egymás után (ha pikepdf telepítve van)
-
----
-
-## 7. Karbantartás oldal
-
-A **Karbantartás** menüpont tartalmazza az adatbázis-kezelő eszközöket.
-
-### Adatbázis állapot
-
-A számlálók mutatják az adatbázis aktuális állapotát:
-- Variánsok száma / letöltött popup-ok
-- PDF-ek száma / letöltöttek
-
-### Pipeline vezérlés
-
-| Gomb | Mit csinál |
-|---|---|
-| 🔄 Frissítés / Teljes tükrözés | Végigmegy az összes NÉBIH oldalon, letölti az újakat |
-| ▶ Folytatás (Resume) | Csak a hiányzó popup-okat és PDF-eket tölti le |
-| 🔁 Hibás elemek újrapróbálása | A korábban hibás elemeket próbálja újra |
-
-> [!TIP]
-> Ha az adatbázis már feltöltött, a **Folytatás** sokkal gyorsabb mint a teljes frissítés.
-
-### Futási beállítások (tesztlimitek)
-
-Az expander megnyitásával limitálhatod a futást (fejlesztési/tesztelési célra):
-- **0 = korlátlan** (éles futásnál mindig 0 legyen)
-
-### Pipeline napló
-
-Futás közben automatikusan frissül (3 másodpercenként). Mutatja:
-- Az éppen feldolgozott elemet
-- Hibákat
-- Befejezési összesítőt
-
----
-
-## 8. Hibás elemek kezelése
-
-Az **⚠️ Hibás elemek kezelése** gomb akkor aktív, ha van legalább 1 hibás popup vagy PDF.
-
-A megnyíló dialógban:
-1. Látod a hibás elemeket hiba típussal (pl. "🚫 Nincs benne a NÉBIH-ben" / "📄 PDF nem elérhető a szerveren")
-2. Pipáld be azokat amiket figyelmen kívül akarsz hagyni
-3. Kattints a **🚫 Kijelöltek figyelmen kívül hagyása** gombra
-
-Az `ignored` státuszú elemeket a pipeline nem próbálja újra letölteni.
-
-> [!NOTE]
-> Az ignored elemeket bármikor visszaállíthatod `failed`-re ha szükséges (fejlesztői funkció, adatbázisból közvetlenül).
-
----
-
-## 9. Gyakori kérdések
-
-**K: Lassú az indítás – miért?**  
-V: A Playwright Chromium böngésző indítása az első kérésnél 10-30 másodpercet vesz igénybe. Ez normális.
-
-**K: A pipeline "fut" de nem csinál semmit 10+ perce.**  
-V: Valószínűleg a Playwright beragadt egy NÉBIH oldalbetöltésnél. Kattints a **Leállítás** gombra, majd próbáld újra a **Folytatás**sal.
-
-**K: A PDF nem töltődik be.**  
-V: Ellenőrizd hogy a PDF státusza `done` az adatbázisban. Ha `failed`, a NÉBIH szerver lehet hogy már nem szolgálja ki azt a fájlt.
-
-**K: Mi a különbség a "Teljes tükrözés" és a "Folytatás" között?**  
-V: A Teljes tükrözés végigmegy az összes NÉBIH oldalon (lassú, órákat vesz igénybe). A Folytatás csak a hiányzó/hibás elemeket dolgozza fel (gyors, percek).
-
-**K: Az alkalmazás csak egy gépen fut?**  
-V: Igen, kizárólag localhost használatra tervezett. Más gépről nem érhető el.
+A futás dátummal ellátott lista-pillanatképet ment `CSV` és `XLSX` formátumban. A helyi adatbázisból a NÉBIH-ről eltűnt termékek nem törlődnek automatikusan, ezért a régi soroknál is ellenőrizd az érvényességet. Biztonsági mentéshez állítsd le az alkalmazást, majd másold el a teljes tükörmappát.

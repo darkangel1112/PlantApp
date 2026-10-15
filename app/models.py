@@ -20,9 +20,17 @@ class VariantRecord(TypedDict):
     product_type: str
     purpose: str
     validity: str
+    validity_status: Optional[str]
+    akg: Optional[str]
+    aop_1_bee_risk: Optional[str]
+    aop_4_rotation: Optional[str]
+    aop_5_biological_agent: Optional[str]
+    organic: Optional[str]
+    drone_application: Optional[str]
     list_postback_target: Optional[str]
     list_postback_argument: Optional[str]
     list_select_href: Optional[str]
+    list_variant_key: Optional[str]
     permit_number: Optional[str]
     permit_type: Optional[str]
     permit_validity: Optional[str]

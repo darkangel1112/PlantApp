@@ -115,30 +115,6 @@ def save_popup_html(page: Page, container_selector: str, out_path: str) -> str:
 
     return hashlib.sha256(html.encode('utf-8')).hexdigest()
 
-def save_popup_pdf(page: Page, container_selector: str, out_path: str) -> None:
-    style = page.add_style_tag(
-        content=f"""
-@page {{ size: A4; margin: 10mm; }}
-body {{ background: white !important; }}
-body * {{ visibility: hidden !important; }}
-{container_selector}, {container_selector} * {{ visibility: visible !important; }}
-{container_selector} {{
-  position: static !important;
-  margin: 0 !important;
-  left: 0 !important;
-  top: 0 !important;
-  box-shadow: none !important;
-  width: auto !important;
-}}
-#ContentPlaceHolder1_InfoNovszerControl_NovszerModalPopupExtender_backgroundElement {{ display:none !important; }}
-""".strip()
-    )
-    page.pdf(path=str(out_path), format="A4", print_background=True)
-    try:
-        style.evaluate("e=>e.remove()")
-    except Exception:
-        pass
-
 def close_popup(page: Page):
     close_sel = "#ContentPlaceHolder1_InfoNovszerControl_CloseButton"
     try:
@@ -182,36 +158,66 @@ def process_variant(page: Page, db: DatabaseManager, variant: dict, target_dir: 
         """els => els.map(tr => {
             const tds = tr.querySelectorAll('td');
             if (tds.length < 6) return null;
-            const a = tds[0].querySelector('a');
+            const a = tds[0].querySelector('a[href*="Select$"]');
+            if (!a) return null;
+            const status = td => {
+                if (!td) return '';
+                const icon = td.querySelector('.glyphicon');
+                if (!icon) return td.title || '';
+                if (icon.classList.contains('glyphicon-time')) return 'Lejárt';
+                if (icon.classList.contains('glyphicon-ok')) return 'Igen';
+                if (icon.classList.contains('glyphicon-remove')) return 'Nem';
+                return icon.title || td.title || '';
+            };
             return {
-                href: a ? a.getAttribute('href') : null,
+                href: a.getAttribute('href'),
                 name: tds[1].innerText.trim(),
                 type: tds[3].innerText.trim(),
                 validity: tds[5].innerText.trim(),
                 active_substance: tds[2].innerText.trim(),
-                purpose: tds[4].innerText.trim()
+                purpose: tds[4].innerText.trim(),
+                akg: status(tds[6]),
+                aop_1_bee_risk: status(tds[7]),
+                aop_4_rotation: status(tds[8]),
+                aop_5_biological_agent: status(tds[9]),
+                organic: status(tds[10]),
+                drone_application: status(tds[11])
             };
         }).filter(Boolean)"""
     )
 
-    target_href = None
-    if variant['list_select_href']:
-        for r in rows:
-            if r['href'] == variant['list_select_href']:
-                target_href = r['href']
-                break
+    match_fields = {
+        'name': 'name',
+        'active_substance': 'active_substance',
+        'product_type': 'type',
+        'purpose': 'purpose',
+        'validity': 'validity',
+        'akg': 'akg',
+        'aop_1_bee_risk': 'aop_1_bee_risk',
+        'aop_4_rotation': 'aop_4_rotation',
+        'aop_5_biological_agent': 'aop_5_biological_agent',
+        'organic': 'organic',
+        'drone_application': 'drone_application',
+    }
+    matching_rows = [
+        row for row in rows
+        if all(
+            normalize_name(row[row_field]) == normalize_name(variant.get(variant_field))
+            for variant_field, row_field in match_fields.items()
+            if variant.get(variant_field) is not None
+        )
+    ]
 
-    if not target_href:
-        for r in rows:
-            if (r['name'] == variant['name'] and
-                r['type'] == variant['product_type'] and
-                r['validity'] == variant['validity'] and
-                r['active_substance'] == variant['active_substance']):
-                target_href = r['href']
-                break
-
-    if not target_href:
+    if not matching_rows:
         raise ValueError("Nem található a megfelelő sor a keresési találatok között.")
+
+    occurrence_index = db.get_variant_occurrence_index(variant)
+    if occurrence_index >= len(matching_rows):
+        raise ValueError(
+            "A termék több, azonos listaadatú engedélyével szerepel, de a keresési "
+            "találatok között nincs meg a forráslistából várt előfordulás."
+        )
+    target_href = matching_rows[occurrence_index]['href']
 
     # 2. Popup megnyitása
     link = page.locator(f"a[href=\"{target_href}\"]").first
@@ -253,10 +259,8 @@ def process_variant(page: Page, db: DatabaseManager, variant: dict, target_dir: 
     var_dir = get_variant_dir(target_dir, v_key, product_name)
     popup_selector = "#ContentPlaceHolder1_InfoNovszerControl_NovszerPanel"
     html_path = os.path.join(var_dir, "popup.html")
-    pdf_path = os.path.join(var_dir, "popup.pdf")
 
     popup_hash = save_popup_html(page, popup_selector, html_path)
-    save_popup_pdf(page, popup_selector, pdf_path)
 
     # 6. Adatbázis frissítése
     db.update_variant(

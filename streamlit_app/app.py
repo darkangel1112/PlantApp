@@ -15,6 +15,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 import streamlit as st
+from app.config import DEFAULT_TARGET_DIR
 from streamlit_app.db_reader import check_db
 from streamlit_app.components.status_badges import get_status_badge_html
 import streamlit_app.pipeline_runner as runner
@@ -23,8 +24,7 @@ import streamlit_app.file_server as file_server
 # ── Globális CSS (konstans, main()-ben alkalmazzuk) ──────────────────────────
 _GLOBAL_CSS = """
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-  html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
+  html, body, [class*="css"] { font-family: 'Segoe UI', Arial, sans-serif; }
   section[data-testid="stSidebar"] {
     background: #0f172a !important;
     border-right: 1px solid #1e293b;
@@ -154,6 +154,7 @@ def _init_state():
 def _detect_mirror_dir() -> str:
     """Megpróbálja automatikusan megtalálni a tükör mappát."""
     candidates = [
+        DEFAULT_TARGET_DIR,
         os.path.join(_ROOT, "..", "Nebih_offline_Tukor"),
         os.path.join(_ROOT, "Nebih_offline_Tukor"),
         os.path.join(_ROOT, "mirror"),
@@ -188,6 +189,7 @@ def _render_sidebar():
         nav_items = [
             ("🔍 Keresés", "search"),
             ("🛠️ Karbantartás", "maintenance"),
+            ("❔ Súgó", "help"),
         ]
         for label, page_id in nav_items:
             is_active = st.session_state["current_page"] == page_id
@@ -273,7 +275,7 @@ def main():
     current_page = st.session_state["current_page"]
 
     # Ha nincs DB és nem a karbantartás oldalon vagyunk
-    if not ok and current_page != "maintenance":
+    if not ok and current_page not in ("maintenance", "help"):
         st.markdown(
             f"""
             <div style='background:#1a0a0a;border:1px solid #7f1d1d;border-radius:12px;
@@ -306,6 +308,10 @@ def main():
     elif current_page == "maintenance":
         from streamlit_app.pages import maintenance
         maintenance.render(mirror_dir)
+
+    elif current_page == "help":
+        from streamlit_app.pages import help
+        help.render()
 
     else:
         st.error(f"Ismeretlen oldal: {current_page}")

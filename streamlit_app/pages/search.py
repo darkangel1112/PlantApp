@@ -35,6 +35,11 @@ def render(mirror_dir: str):
             purpose_filter = st.selectbox(
                 "Felhasználás célja", purposes, key="filter_purpose"
             )
+            drone_filter = st.selectbox(
+                "Drónos kijuttatás",
+                ["mind", "Igen", "Nem", "Lejárt"],
+                key="filter_drone_application",
+            )
             status_opts = [
                 "mind", "pending", "done", "failed",
                 "retry_pending", "in_progress"
@@ -68,6 +73,7 @@ def render(mirror_dir: str):
         "purpose": purpose_filter,
         "permit_number": permit_filter,
         "status": status_filter,
+        "drone_application": drone_filter,
         "hide_duplicates": hide_dup and not only_dup,
         "only_duplicates": only_dup and not hide_dup,
     }
@@ -89,20 +95,40 @@ def render(mirror_dir: str):
 
     # ---- Megjelenített oszlopok ----
     display_df = df[
-        ["id", "name", "permit_number", "permit_type", "permit_validity",
-         "active_substance", "product_type", "status",
+        ["id", "name", "permit_number", "active_substance", "product_type",
+         "purpose", "validity", "validity_status", "akg", "aop_1_bee_risk", "aop_4_rotation",
+         "aop_5_biological_agent", "organic", "drone_application", "status",
          "duplicate_of_variant_id", "doc_done", "doc_failed", "doc_pending"]
     ].copy()
 
     display_df.rename(columns={
         "name": "Szer neve",
         "permit_number": "Engedélyszám",
-        "permit_type": "Típus",
-        "permit_validity": "Érvényesség",
         "active_substance": "Hatóanyag",
-        "product_type": "Termék típusa",
+        "product_type": "Típus",
+        "purpose": "Rendeltetés",
+        "validity": "Érvényesség",
+        "akg": "AKG",
+        "aop_1_bee_risk": "AÖP 1 Méh vesz.",
+        "aop_4_rotation": "AÖP 4 forg. nélk.",
+        "aop_5_biological_agent": "AÖP 5 biológiai ágens",
+        "organic": "Öko",
+        "drone_application": "Drón",
         "status": "Státusz",
     }, inplace=True)
+
+    def format_validity(row):
+        date = str(row["Érvényesség"] or "").strip()
+        status = str(row["validity_status"] or "").strip()
+        if date.casefold() == "nan":
+            date = ""
+        if status.casefold() == "nan":
+            status = ""
+        if date and status:
+            return f"{date} ({status})"
+        return date or "—"
+
+    display_df["Érvényesség"] = display_df.apply(format_validity, axis=1)
 
     display_df["Státusz"] = display_df["Státusz"].apply(
         lambda s: f"{get_status_emoji(s)} {s or '-'}"
@@ -119,9 +145,21 @@ def render(mirror_dir: str):
         lambda x: "♊" if x else ""
     )
 
+    status_columns = [
+        "AKG", "AÖP 1 Méh vesz.", "AÖP 4 forg. nélk.",
+        "AÖP 5 biológiai ágens", "Öko", "Drón",
+    ]
+    status_labels = {"Igen": "✅ Igen", "Nem": "❌ Nem", "Lejárt": "⏳ Lejárt"}
+    for column in status_columns:
+        display_df[column] = display_df[column].apply(
+            lambda value: status_labels.get(value, "—")
+        )
+
     show_cols = [
-        "Szer neve", "Engedélyszám", "Típus", "Érvényesség",
-        "Hatóanyag", "Termék típusa", "Státusz", "PDF", "Dup"
+        "Szer neve", "Hatóanyag", "Típus", "Rendeltetés", "Érvényesség",
+        "AKG", "AÖP 1 Méh vesz.", "AÖP 4 forg. nélk.",
+        "AÖP 5 biológiai ágens", "Öko", "Drón", "Engedélyszám",
+        "Státusz", "PDF", "Dup"
     ]
 
     # Kattintható táblázat

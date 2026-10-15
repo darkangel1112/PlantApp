@@ -41,6 +41,16 @@ def _get_conn(mirror_dir: str):
     return conn
 
 
+def _get_variant_columns(mirror_dir: str) -> set:
+    try:
+        conn = _get_conn(mirror_dir)
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(variants)")}
+        conn.close()
+        return columns
+    except Exception:
+        return set()
+
+
 def get_distinct_values(mirror_dir: str, column: str) -> list:
     """Egy oszlop distinct értékeit adja vissza (dropdown szűrőhöz)."""
     allowed = {'product_type', 'purpose', 'status'}
@@ -67,6 +77,7 @@ def get_variants(mirror_dir: str, filters: dict, offset: int = 0, limit: int = 5
     filters kulcsok: name, active_substance, product_type, purpose,
                      permit_number, status, hide_duplicates, only_duplicates
     """
+    variant_columns = _get_variant_columns(mirror_dir)
     where_clauses = []
     params = []
 
@@ -94,12 +105,33 @@ def get_variants(mirror_dir: str, filters: dict, offset: int = 0, limit: int = 5
         where_clauses.append("v.status = ?")
         params.append(filters['status'])
 
+    if (
+        filters.get('drone_application')
+        and filters['drone_application'] != 'mind'
+        and 'drone_application' in variant_columns
+    ):
+        where_clauses.append("v.drone_application = ?")
+        params.append(filters['drone_application'])
+
     if filters.get('hide_duplicates'):
         where_clauses.append("v.duplicate_of_variant_id IS NULL")
     elif filters.get('only_duplicates'):
         where_clauses.append("v.duplicate_of_variant_id IS NOT NULL")
 
     where_sql = ("WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
+    optional_columns = (
+        "validity_status",
+        "akg",
+        "aop_1_bee_risk",
+        "aop_4_rotation",
+        "aop_5_biological_agent",
+        "organic",
+        "drone_application",
+    )
+    optional_select = ",\n                ".join(
+        f"v.{column}" if column in variant_columns else f"NULL AS {column}"
+        for column in optional_columns
+    )
 
     try:
         conn = _get_conn(mirror_dir)
@@ -117,6 +149,8 @@ def get_variants(mirror_dir: str, filters: dict, offset: int = 0, limit: int = 5
                 v.active_substance,
                 v.product_type,
                 v.purpose,
+                COALESCE(v.validity, v.permit_validity) as validity,
+                {optional_select},
                 v.status,
                 v.duplicate_of_variant_id,
                 v.item_dir,

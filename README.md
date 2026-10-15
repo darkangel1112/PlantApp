@@ -1,97 +1,55 @@
-# 🌿 PlantApp – NÉBIH Offline Növényvédőszer Böngésző
+# PlantApp – NÉBIH növényvédőszer-tükör
 
-Offline, helyi alkalmazás a [NÉBIH Engedélykeresőjének](https://novenyvedoszer.nebih.gov.hu/Engedelykereso/Engedelykereso.aspx) tartalmának letükrözésére és böngészésére.  
-A Streamlit alapú webes felület lehetővé teszi a növényvédő szerek keresését, részleteik megtekintését (Törzskönyv) és az engedélyokiratok (PDF) offline olvasását.
+A PlantApp a NÉBIH növényvédőszer-engedélykeresőjének adatait tölti le helyi SQLite-adatbázisba és fájlokba, majd Streamlit felületen teszi kereshetővé. A már letöltött lista, adatlap-HTML és PDF internet nélkül is használható; frissítéskor internetkapcsolat kell.
 
----
+## Gyors indítás
 
-## ⚡ Gyors indítás
+1. Windows 10/11 és Python 3.9+ szükséges. Első alkalommal futtasd az `install.bat` fájlt; ez a projekt saját `.venv` környezetébe telepíti a csomagokat és a Playwright Chromiumot.
+2. Indítsd az alkalmazást a `start_plantapp.bat` fájllal. A Streamlit háttérben indul, majd megnyílik a böngésző a `http://127.0.0.1:8501` címen.
+3. Állítsd le a szervert a `stop_plantapp.bat` fájllal. A naplók a `logs/` mappába kerülnek.
 
-### 1. Telepítés (csak egyszer szükséges)
+Üres adatbázisnál a **Karbantartás → Teljes tükrözés** tölti le az aktuális listát, majd feldolgozza a függő popup HTML-eket és dokumentum-PDF-eket. A teljes feldolgozás több órát is igénybe vehet.
+
+## Funkciók
+
+- Keresés név, engedélyszám, hatóanyag, típus és rendeltetés szerint.
+- A NÉBIH listaoszlopainak megjelenítése: érvényesség, AKG, AÖP 1/4/5, öko és drónos kijuttatás.
+- Helyi popup-adatlapok és PDF-ek megnyitása, opcionálisan PDF-ek összefűzése.
+- Teljes frissítés, folytatás, hibás letöltések újrapróbálása és futásnapló.
+- Beépített magyar súgó; a fő alkalmazásfelület nem tölt be külső betűkészletet.
+
+## Adatok helye
+
+Alapértelmezett tükörmappa: `%USERPROFILE%\NÉBIH_Offline_Tükör`. A `NEBIH_TARGET_DIR` környezeti változóval más hely adható meg; a bal oldali sávban a futás közbeni elérési út is módosítható. Az adatbázis és az állományok nincsenek a Gitben verziókövetve.
+
+```text
+<tükörmappa>/
+├── data/nebih_mirror.sqlite
+├── data/snapshots/<időbélyeg>/list.csv és list.xlsx
+├── data/runs/                         # futásösszefoglalók
+└── items/<szer>/<variáns>/
+    ├── popup.html
+    └── pdf/<letöltött dokumentumok>.pdf
 ```
-install.bat
-```
-Ellenőrzi a Python-t, telepíti a csomagokat és a Playwright böngészőt.
 
-### 2. Indítás
-```
-start_plantapp.bat
-```
-Elindítja a szervert és megnyitja a böngészőt. Asztalra is ki lehet tenni parancsikonként.
+## Projektfelépítés
 
-> [!IMPORTANT]
-> **Első indításkor:** Az adatbázis üres. A Karbantartás oldalon el kell indítani a **Teljes tükrözést**.  
-> Ez az első letükrözés **4–8 óra** is lehet – ajánlott éjszakára hagyni futni.
-
----
-
-## 📋 Funkciók
-
-| Funkció | Leírás |
-|---|---|
-| 🔍 Keresés | Szűrés névre, hatóanyagra, típusra, felhasználási célra |
-| 📄 Részletes nézet | Engedélyokirat adatok, PDF-ek listája |
-| 🌿 Törzskönyv | Popup HTML megjelenítés az alkalmazáson belül |
-| 📑 PDF viewer | Offline PDF megtekintés, több PDF összefűzve |
-| 🛠️ Karbantartás | Pipeline vezérlés, napló, hibás elemek kezelése |
-| ♊ Duplikátum szűrés | Azonos tartalmú variánsok elrejtése |
-
----
-
-## 🖥️ Rendszerkövetelmények
-
-- **Windows 10/11** (64-bit)
-- **Python 3.9 vagy újabb** – [python.org](https://www.python.org/downloads/)
-- Internetkapcsolat a telepítéshez és az adatok letükrözéséhez
-- ~5–15 GB szabad lemezterület (az összes PDF-hez)
-
----
-
-## 📁 Projekt struktúra
-
-```
+```text
 PlantApp/
-├── install.bat              # Egyszeri telepítő
-├── start_plantapp.bat       # Napi indító
-├── browser.py               # Streamlit belépési pont
-├── requirements.txt         # Python csomagok
-├── .streamlit/config.toml   # Streamlit beállítások
-│
-├── app/                     # Scraper és pipeline logika
-│   ├── pipeline.py          # Orchestrator (full_sync / resume / retry)
-│   ├── list_scraper.py      # NÉBIH listaoldalak letöltése
-│   ├── popup_scraper.py     # Törzskönyv popup HTML mentése
-│   ├── pdf_downloader.py    # PDF letöltő
-│   └── database.py          # SQLite adatbázis-kezelő
-│
-├── streamlit_app/           # Streamlit UI modulok
-│   ├── app.py               # Fő app és routing
-│   ├── db_reader.py         # Read-only lekérdezések az UI-hoz
-│   ├── pipeline_runner.py   # Pipeline háttérszálon
-│   ├── file_server.py       # Helyi HTTP szerver PDF/HTML-hez
-│   └── pages/
-│       ├── search.py        # Keresési oldal
-│       ├── detail.py        # Részletes nézet
-│       └── maintenance.py   # Karbantartás oldal
-│
-└── Nebih_offline_Tukor/     # Adatok (nem verziókövetett)
-    ├── data/
-    │   └── nebih_mirror.sqlite
-    └── items/               # Letöltött fájlok (popup HTML, PDF)
+├── app/                 # NÉBIH lista-, popup- és PDF-letöltés, adatbázis, pipeline
+├── streamlit_app/       # offline kereső, részletek, karbantartás és súgó
+├── docs/                # felhasználói és fejlesztői útmutató
+├── browser.py           # Streamlit belépési pont
+├── install.bat          # egyszeri telepítő
+├── start_plantapp.bat   # háttérben indító és böngészőt nyitó fájl
+└── stop_plantapp.bat    # helyi szerver leállítása
 ```
 
----
+Részletek: [Felhasználói kézikönyv](docs/user_guide.md) · [Fejlesztői dokumentáció](docs/developer_guide.md).
 
-## 📚 Dokumentáció
+## Korlátok
 
-- [Felhasználói kézikönyv](docs/user_guide.md)
-- [Fejlesztői dokumentáció](docs/developer_guide.md)
-
----
-
-## ⚠️ Megjegyzések
-
-- A letükrözött adatok a **NÉBIH nyilvánosan elérhető** engedélykeresőjéből származnak
-- Az adatok frissítéséhez internetkapcsolat szükséges
-- A rendszer kizárólag helyi (localhost) használatra készült
-- A NÉBIH oldala ASP.NET WebForms technológiára épül, ezért a scraping Playwright (Chromium) segítségével történik
+- A letöltő a NÉBIH ASP.NET WebForms felületének postback- és táblázatszerkezetére támaszkodik. Felületváltáskor a naplót és a találatszámot ellenőrizni kell.
+- Az üres keresés automatikusan lapoz, amíg újabb terméksorok érkeznek; 2000 oldalnál védelmi korlát állítja le.
+- A NÉBIH-ből eltűnt rekordok nem törlődnek automatikusan a helyi adatbázisból; az érvényességi státuszt és dátumot mindig ellenőrizd.
+- Alapértelmezés szerint a szerver csak ezen a gépen, `127.0.0.1` címen érhető el.

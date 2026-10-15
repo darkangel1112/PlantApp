@@ -76,7 +76,21 @@ echo.
 echo  [3/4] Python csomagok telepitese (requirements.txt)...
 echo    Ez eloszor tobbe ideig tarthat...
 echo.
-python -m pip install --user -r "%APP_ROOT%\requirements.txt" --quiet --progress-bar on
+if not exist "%APP_ROOT%\.venv\Scripts\python.exe" (
+    python -m venv "%APP_ROOT%\.venv"
+    if errorlevel 1 (
+        echo  HIBA: A virtualis Python-kornyezet letrehozasa sikertelen.
+        pause
+        exit /b 1
+    )
+)
+"%APP_ROOT%\.venv\Scripts\python.exe" -m pip install --upgrade pip --quiet
+if errorlevel 1 (
+    echo  HIBA: pip frissitese sikertelen.
+    pause
+    exit /b 1
+)
+"%APP_ROOT%\.venv\Scripts\python.exe" -m pip install -r "%APP_ROOT%\requirements.txt" --quiet --progress-bar on
 if errorlevel 1 (
     echo.
     echo  HIBA: Csomagok telepitese sikertelen!
@@ -94,7 +108,7 @@ echo.
 echo  [4/4] Playwright Chromium telepitese...
 echo    Ez is eloszor tobbe ideig tarthat (~150 MB letoltes)...
 echo.
-python -m playwright install chromium
+"%APP_ROOT%\.venv\Scripts\python.exe" -m playwright install chromium
 if errorlevel 1 (
     echo.
     echo  HIBA: Playwright Chromium telepitese sikertelen!
@@ -113,7 +127,7 @@ echo  ============================================================
 echo    Telepites SIKERES!
 echo  ============================================================
 echo.
-echo  Az alkalmazas indito: PlantApp_Indito.bat
+echo  Az alkalmazas indito: start_plantapp.bat
 echo.
 echo  ************************************************************
 echo  *                    FONTOS FIGYELMEZTES                   *

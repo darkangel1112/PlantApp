@@ -16,6 +16,8 @@ Nebih_offline_Tukor/
 
 # Log fájlok
 *.log
+logs/
+.plantapp-*.pid
 
 # OS fájlok
 .DS_Store

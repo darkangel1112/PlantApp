@@ -114,6 +114,7 @@ class Pipeline:
                 run_id, status="failed",
                 finished_at=time.strftime("%Y-%m-%dT%H:%M:%S"),
             )
+            raise
         finally:
             self._log_summary(run_id)
 
@@ -171,6 +172,7 @@ class Pipeline:
                 run_id, status="failed",
                 finished_at=time.strftime("%Y-%m-%dT%H:%M:%S"),
             )
+            raise
         finally:
             self._log_summary(run_id)
 
@@ -228,5 +230,6 @@ class Pipeline:
                 run_id, status="failed",
                 finished_at=time.strftime("%Y-%m-%dT%H:%M:%S"),
             )
+            raise
         finally:
             self._log_summary(run_id)
